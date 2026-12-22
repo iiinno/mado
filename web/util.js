@@ -50,7 +50,7 @@ export const localOf = (s) => { const m = s.match(/^https?:\/\/(?:localhost|127\
 export function pathOf(pathname) {
   const [, raw, line] = pathname.match(/^(.*?)(?::(\d+))?$/s), all = decodeURIComponent(raw).replace(/\/+$/, "").slice(1), at = all.indexOf("/");
   const first = at < 0 ? all : all.slice(0, at), rest = at < 0 ? "" : all.slice(at);
-  const path = first === "f" ? (HOME[0] === "/" ? rest || "/" : rest.slice(1)) : first === "~" ? HOME + rest : !first || !PROJECTS || TAKEN.includes(first) ? "" : PROJECTS + "/" + all;
+  const path = first === "f" ? (HOME[0] === "/" ? rest || "/" : rest.slice(1).replace(/^[A-Za-z]:$/, "$&/")) : first === "~" ? HOME + rest : !first || !PROJECTS || TAKEN.includes(first) ? "" : PROJECTS + "/" + all;
   return { path, line: path && line ? +line : 0 };
 }
 export const rawURL = (p, v) => "/raw" + slash(p) + (v ? "?v=" + v : "");

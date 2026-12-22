@@ -73,7 +73,10 @@ func slash(p string) string { return "/" + strings.TrimPrefix(p, "/") }
 // unslash は slash の逆。
 func unslash(p string) string {
 	if runtime.GOOS == "windows" && drive.MatchString(p) {
-		return p[1:]
+		if p = p[1:]; len(p) == 2 {
+			p += "/" // D: だけでは、Dドライブの今のフォルダになる
+		}
+		return p
 	}
 	return p
 }

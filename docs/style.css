@@ -71,6 +71,7 @@ code { font: .92em/1.5 ui-monospace, "Roboto Mono", "Noto Sans Mono CJK JP", mon
 .install ol { margin: var(--s-32) 0 var(--s-32); padding: 0; list-style: none; counter-reset: n; } .install li { counter-increment: n; display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 0 var(--s-16); align-items: start; }
 .install li + li { margin-top: var(--s-24); } .install li::before { content: counter(n); grid-row: span 2; width: 48px; height: 48px; display: grid; place-items: center; font: 700 1.25rem/1 Maru, sans-serif; background: var(--aqua); color: var(--deep); border-radius: 24px 24px 12px 12px; }
 .install li p { padding-top: 9px; } .install > p { max-width: 46em; } .install > p + p { margin-top: var(--s-16); }
+.install h3 { margin: var(--s-24) 0 0; font-size: 1rem; font-weight: 700; } .install h3 + .cmd { margin-top: var(--s-8); }
 .cmd { display: flex; align-items: center; gap: var(--s-8); margin-top: var(--s-12); padding: var(--s-8) var(--s-8) var(--s-8) var(--s-24); background: var(--deep); border-radius: 20px; max-width: 720px; }
 .cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: var(--s-12) 0; scrollbar-width: none; }
 .cmd button { flex: none; min-height: 48px; min-width: 6.5em; padding: 0 var(--s-16); border: 0; border-radius: 14px; font: inherit; font-size: 1rem; font-weight: 700; background: var(--aqua); color: var(--deep); cursor: pointer; } .cmd button:hover { background: #c6f5ff; }

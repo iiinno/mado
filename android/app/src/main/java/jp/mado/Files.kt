@@ -87,7 +87,7 @@ class Files : DocumentsProvider() {
     /** 一覧にないものを、中身を読まずに確かめる。 */
     private fun look(path: String): Doc = wrap {
         Pc.use(app) {
-            val con = Pc.open(app, "/raw" + Uri.encode(path, "/")) { requestMethod = "HEAD" }
+            val con = Pc.open(app, "/raw/" + Uri.encode(path.removePrefix("/"), "/")) { requestMethod = "HEAD" }
             val ok = con.responseCode == 200
             if (!ok) JSONObject(Pc.text(app, "/api/doc?p=" + Uri.encode(path)))
             Doc(path, path.substringAfterLast('/'), !ok, if (ok) con.contentLengthLong else 0, con.lastModified, "")
@@ -122,7 +122,7 @@ class Files : DocumentsProvider() {
             while (true) try {
                 val s = from.takeIf { at == offset } ?: run {
                     from?.close()
-                    val con = Pc.open(app, "/raw" + Uri.encode(path, "/")) { setRequestProperty("Range", "bytes=$offset-"); setRequestProperty("Accept-Encoding", "identity") }
+                    val con = Pc.open(app, "/raw/" + Uri.encode(path.removePrefix("/"), "/")) { setRequestProperty("Range", "bytes=$offset-"); setRequestProperty("Accept-Encoding", "identity") }
                     if (con.responseCode != 206 && !(con.responseCode == 200 && offset == 0L)) throw java.io.IOException("${con.responseCode}")
                     con.inputStream.also { from = it; at = offset }
                 }

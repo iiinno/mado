@@ -63,7 +63,7 @@ ViteやNext.jsなどをPCで動かすと、madoのトップ画面とそのプロ
 
 `package.json` のあるフォルダには「動かせる命令」が出ます。`dev` などを押すとPCで動き、画面ができしだい開きます。`lint` のように画面のない命令は、出力を表示します。止めるときは、画面のメニューにある「サーバーを止める」を押します。
 
-動かせるのは `package.json` の `scripts` に書いてある命令だけです。スマートフォンから好きな命令を送ることはできません。
+動かせるのは `package.json` の `scripts` に書いてある命令だけです。スマートフォンから好きな命令を送ることはできません。macOSとWindowsでは、madoを更新したり止めたりすると、madoが動かした命令も終わります。
 
 ### ページでの変更を残す
 
@@ -103,18 +103,32 @@ AIが動いている途中の様子や、AIアプリが出す許可の確認は�
 
 用意するものは次の2つです。
 
-- LinuxのPC (x86_64かarm64)。systemdでサービスを動かします。Chromium系のブラウザがあればHTMLの見本の絵が、ffmpegがあれば動画の見本の絵が付きます。
+- PC (x86_64かarm64)。Linux、macOS 13以降、Windows 10以降で動きます。Linuxではsystemdを使います。Chromium系のブラウザがあればHTMLの見本の絵が、ffmpegがあれば動画の見本の絵が付きます。
 - Android 11以降の64ビットARM端末。アプリを入れず、ブラウザで使うこともできます。
 
 PCとスマートフォンの両方に [Tailscale](https://tailscale.com/download) を入れ、同じアカウントでログインしてから、PCで次のコマンドを実行します。
+
+LinuxとmacOS:
 
 ```bash
 curl -fsSL https://iiinno.github.io/mado/install.sh | sh
 ```
 
+Windows (PowerShell):
+
+```powershell
+irm https://iiinno.github.io/mado/install.ps1 | iex
+```
+
 足りないものがあれば、次にすることを表示して止まります。直してからもう一度実行してください。準備が終わるとQRコードを表示するので、スマートフォンで読み取ります。開いた画面の「アプリを入れる」を押すと、Androidアプリが入ります。QRコードは `mado setup` でもう一度表示できます。
 
-ファイルは `~/.local/share/mado` に入ります。サーバーは、PCにログインしている間だけ動きます。設定の `config.json` は、初回にPCのフォルダを調べて作ります。書き換えたら `systemctl --user restart mado` を実行します。
+ファイルは、LinuxとmacOSでは `~/.local/share/mado` に、Windowsでは `%LOCALAPPDATA%\mado` に入ります。サーバーは、PCにログインしている間だけ動きます。設定の `config.json` は、初回にPCのフォルダを調べて作ります。書き換えたら `mado setup` を実行します。
+
+OSによって、次の点が違います。
+
+- macOSは、「書類」「デスクトップ」「ダウンロード」などを開く許可を求めます。断ったフォルダは、スマートフォンからも見られません。後から変えるときは、システム設定の「プライバシーとセキュリティ」にある「ファイルとフォルダ」を開きます。更新の後に、もう一度求められることがあります。
+- Windowsの実行ファイルには署名がありません。ウイルス対策ソフトに止められることがあります。
+- WSLの中のファイルを見るときは、WSLの中にもTailscaleとmadoを入れます。手順はLinuxと同じです。
 
 ### 更新
 
@@ -122,7 +136,7 @@ curl -fsSL https://iiinno.github.io/mado/install.sh | sh
 
 ### ソースから作る
 
-Goが要ります。コードを変えたときは `make deploy` を実行します。
+GoとMakeが要ります。次の手順はLinuxとmacOS用です。Linuxでは、コードを変えたときに `make deploy` を実行します。
 
 ```bash
 git clone https://github.com/iiinno/mado && cd mado && make install
@@ -239,8 +253,9 @@ PCとつながらない間は、画面にその理由を表示します。つな
 
 - `devices` が空のときは、自分のAndroidかiOSの端末と、このPCだけを許可します。tailnetにあるほかのPCやサーバーは拒否します。端末名を書くと、書いた端末だけを許可します。接続元はTailscale本体に問い合わせて確かめます。
 - `roots` にあるフォルダの外は開けません。リンクをたどった先も同じ基準で調べます。
-- ホーム直下の隠しフォルダは、`hidden` に書いたものだけを表示します。
+- ホーム直下の隠しフォルダは、`hidden` に書いたものだけを表示します。macOSの `~/Library` と、Windowsの `~/AppData` も同じ扱いです。Windowsの一時フォルダは、AIの作業場所になるため、初めから `hidden` に入れています。
 - `.env`、`.ssh`、`*.pem` など、鍵や認証情報に多い名前のファイルは表示しません。名前で判断するので、ふつうの名前のファイルに書いた秘密の値は隠せません。対象の名前は `fence.go` にあります。
+- Linuxでは、サーバーが `data` フォルダのほかへ書き込めないように、systemdで制限しています。macOSとWindowsには、この制限がありません。
 - サーバーは、PCの中からの接続 (`127.0.0.1:4600`) を区別せずに受け付けます。1台のPCを何人かで使っている場合、同じPCにログインしているほかの人にも、あなたのファイルが見えます。
 - madoにはファイルを書き込んだり消したりする機能がありません。ただし、`package.json` の命令と、動いているサーバーの画面での操作は、PCで行ったときと同じ結果になります。
 - 動いているサーバーは `servers` に書いたポートを通して開きます。同時に開けるのは、書いた数までです。接続できる端末はmado本体と同じです。`servers` を空にすると、この機能は止まります。数を変えたときは `mado setup` を実行します。
@@ -262,6 +277,8 @@ HTMLは隔離して動かすので、madoの画面やほかのファイルには
 | `mcp.go`、`desk.go`、`agents.go` | AIに渡す道具、質問と答えの受け渡し、AIへの登録 |
 | `made.go`、`shot.go`、`thumb.go` | 「新しいファイル」の一覧と見本の絵 |
 | `run.go` | `package.json` の命令 |
+| `pc_linux.go`、`pc_darwin.go`、`pc_windows.go` など | 自動の開始、サーバーの検出、命令の実行のうち、OSごとに違う部分 |
+| `ci/` | macOSとWindowsで、導入から撤去までを試すスクリプト |
 | `keep.go` | HTMLが残した内容の保存 |
 | `servers.go`、`gate.go` | 動いているサーバーの検出と中継 |
 | `apk.go` | アプリを渡すときに、つなぐPCの名前を書き足す処理 |
@@ -270,13 +287,10 @@ HTMLは隔離して動かすので、madoの画面やほかのファイルには
 
 ## アンインストール
 
-AIへの登録を外し、サービスと公開を止めてから、フォルダを消します。スマートフォンのアプリは、ふつうのアプリと同じように消せます。
+PCで次のコマンドを実行すると、AIへの登録、自動の開始、Tailscaleでの公開をやめます。最後に表示されるフォルダを消すと、設定とデータもなくなります。スマートフォンのアプリは、ふつうのアプリと同じように消せます。
 
 ```bash
-mado agents off
-systemctl --user disable --now mado mado-ports.socket
-for p in 8600 8601 8602 8603 8604; do tailscale serve --https=$p off; done
-rm -r ~/.local/share/mado ~/.local/bin/mado
+mado remove
 ```
 
 ## ライセンス

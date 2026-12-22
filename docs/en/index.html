@@ -25,7 +25,7 @@
     <h1>A window into<br>your PC.</h1>
     <p>You ask an AI agent to build something while you're out. The files it makes stay on your PC. mado opens them right on your phone, with nothing to download first.</p>
     <div class="go"><a class="btn main" href="#install">Get mado</a><a class="btn" href="https://github.com/iiinno/mado">GitHub</a></div>
-    <p class="note">Free and open source. For Linux PCs and Android 11 or later.</p>
+    <p class="note">Free and open source. For Windows, Mac and Linux PCs, and Android 11 or later.</p>
   </div>
   <div class="window" role="img" aria-label="A window with four panes showing a picture, code, the home screen and a sales report opened in mado">
     <span class="p1"><img src="../img/en/image.webp" width="1000" height="1950" alt=""></span><span class="p2"><img src="../img/en/code.webp" width="1000" height="1950" alt=""></span><span class="p3"><img src="../img/en/home.webp" width="1000" height="1950" alt=""></span><span class="p4"><img src="../img/en/report.webp" width="1000" height="1950" alt=""></span>
@@ -67,20 +67,22 @@
   <h2>Install</h2>
   <ol>
     <li><p>Install <a href="https://tailscale.com/download">Tailscale</a> on your PC and phone, and log in with the same account.</p></li>
-    <li><p>Run this in a terminal on your PC.</p><div class="cmd"><code tabindex="0">curl -fsSL https://iiinno.github.io/mado/install.sh | sh</code><button type="button" data-done="Copied">Copy</button></div></li>
+    <li><div><p>Run this on your PC.</p><h3>Windows (PowerShell)</h3><div class="cmd"><code tabindex="0">irm https://iiinno.github.io/mado/install.ps1 | iex</code><button type="button" data-done="Copied">Copy</button></div><h3>Mac, Linux (Terminal)</h3><div class="cmd"><code tabindex="0">curl -fsSL https://iiinno.github.io/mado/install.sh | sh</code><button type="button" data-done="Copied">Copy</button></div></div></li>
     <li><p>Scan the QR code with your phone, then tap “Install app” on the page that opens.</p></li>
   </ol>
   <p>Setup connects the AI agents already on your PC: Claude Code, Codex, Gemini CLI, Antigravity, Grok, Pi, Cursor and ZCode. Any other agent that speaks MCP works too.</p>
-  <p>You can <a href="../install.sh">read the script</a> before you run it. The <a href="https://github.com/iiinno/mado/blob/main/README.en.md">README</a> covers building from source and uninstalling.</p>
+  <p>You can read the <a href="../install.ps1">Windows</a> and <a href="../install.sh">Mac/Linux</a> scripts before you run them. The <a href="https://github.com/iiinno/mado/blob/main/README.en.md">README</a> covers building from source and uninstalling.</p>
 </section>
 </main>
 <footer>
   <p><a href="https://github.com/iiinno/mado">GitHub</a><a href="https://github.com/iiinno/mado/releases/latest">Releases</a><a href="https://github.com/iiinno/mado/issues">Report a problem</a><a href="https://github.com/iiinno/mado/blob/main/LICENSE">MIT License</a></p>
-  <p>Android is a trademark of Google LLC. mado is an independent project, not affiliated with Tailscale or the makers of the AI agents.</p>
+  <p>Android is a trademark of Google LLC, Mac of Apple Inc., and Windows of Microsoft. mado is an independent project, not affiliated with Tailscale or the makers of the AI agents.</p>
 </footer>
 <script>
-const b = document.querySelector(".cmd button"), was = b.textContent;
-b.onclick = async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = b.dataset.done; setTimeout(() => (b.textContent = was), 2000); };
+for (const b of document.querySelectorAll(".cmd button")) {
+  const was = b.textContent;
+  b.onclick = async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = b.dataset.done; setTimeout(() => (b.textContent = was), 2000); };
+}
 </script>
 </body>
 </html>

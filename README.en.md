@@ -63,7 +63,7 @@ Only servers you started whose working directory is inside your shared roots are
 
 Folders with a `package.json` show a **Scripts** section. Tapping a script such as `dev` runs it on your PC and opens the page once it's ready. Non-UI commands such as `lint` show their output. To stop a running server, open the menu and tap **Stop server**.
 
-Only commands defined under `scripts` in `package.json` can be run. Arbitrary commands can't be sent from your phone.
+Only commands defined under `scripts` in `package.json` can be run. Arbitrary commands can't be sent from your phone. On macOS and Windows, commands started by mado end when you update or stop mado.
 
 ### Keeping changes made on a page
 
@@ -103,18 +103,32 @@ The Android app notifies you of AI questions and results. You can reply directly
 
 You need two things:
 
-- A Linux PC (`x86_64` or `arm64`) with systemd for running the user service. A Chromium-based browser adds HTML previews, and `ffmpeg` adds video thumbnails.
+- A PC (`x86_64` or `arm64`) running Linux with systemd, macOS 13 or later, or Windows 10 or later. A Chromium-based browser adds HTML previews, and `ffmpeg` adds video thumbnails.
 - An Android 11+ 64-bit ARM device, or any mobile browser if you don't install the app.
 
 Install [Tailscale](https://tailscale.com/download) on both your PC and phone, sign in to the same account, and run on your PC:
+
+Linux and macOS:
 
 ```bash
 curl -fsSL https://iiinno.github.io/mado/install.sh | sh
 ```
 
+Windows (PowerShell):
+
+```powershell
+irm https://iiinno.github.io/mado/install.ps1 | iex
+```
+
 If anything is missing, the installer explains what to fix and stops so you can rerun it. Once ready, it prints a QR code. Scan it on your phone and tap **Install app** to install the Android app. You can display the QR code again anytime with `mado setup`.
 
-Files are installed under `~/.local/share/mado`. The server runs while you are logged in to your PC. `config.json` is generated on first run by inspecting your PC's folders. After editing it, run `systemctl --user restart mado`.
+Files are installed under `~/.local/share/mado` on Linux and macOS, and under `%LOCALAPPDATA%\mado` on Windows. The server runs while you are logged in to your PC. `config.json` is generated on first run by inspecting your PC's folders. After editing it, run `mado setup`.
+
+A few things differ by system:
+
+- macOS asks for permission to open folders such as Documents, Desktop, and Downloads. Folders you deny can't be opened from your phone either. To change this later, open **Files and Folders** under **Privacy & Security** in System Settings. macOS may ask again after an update.
+- The Windows executables aren't code-signed, so antivirus software may block them.
+- To view files inside WSL, install Tailscale and mado inside WSL as well, using the Linux steps.
 
 ### Updating
 
@@ -122,7 +136,7 @@ Run the same install command again. Your configuration is preserved. The next ti
 
 ### Building from source
 
-Requires Go. Run `make deploy` after making code changes.
+Requires Go and Make. These steps are for Linux and macOS. On Linux, run `make deploy` after making code changes.
 
 ```bash
 git clone https://github.com/iiinno/mado && cd mado && make install
@@ -239,8 +253,9 @@ Configuration lives in `config.json`.
 
 - When `devices` is empty, only your own Android/iOS devices and this PC are allowed; other PCs and servers on your tailnet are rejected. Listing device names restricts access to those devices only. Callers are verified directly via Tailscale.
 - Nothing outside `roots` can be opened. Symlinks are checked against the same rules.
-- Hidden directories directly under your home directory are shown only if listed in `hidden`.
+- Hidden directories directly under your home directory are shown only if listed in `hidden`. `~/Library` on macOS and `~/AppData` on Windows are treated the same way. The Windows temp folder is listed in `hidden` by default because AI agents work there.
 - Common key and credential filenames (`.env`, `.ssh`, `*.pem`, etc.) are blocked. Because blocking is name-based, secrets stored in ordinary filenames aren't hidden. See `fence.go` for the full list.
+- On Linux, systemd confines the server so it can write only to its `data` folder. macOS and Windows don't have this confinement.
 - The server accepts local connections (`127.0.0.1:4600`) without device checks. On a shared multi-user PC, other logged-in users can view your files.
 - mado has no features to edit or delete files. However, running `package.json` scripts or interacting with a running dev server has the same effects as doing so on your PC.
 - Running dev servers are exposed through the ports listed in `servers`, up to that many simultaneously, with the same device restrictions as mado itself. Setting `servers` to empty disables this feature. Run `mado setup` after changing the count.
@@ -262,6 +277,8 @@ HTML pages run in an isolated sandbox and can't access the mado UI or unrelated 
 | `mcp.go`, `desk.go`, `agents.go` | MCP tools, Q&A exchange, and AI tool registration |
 | `made.go`, `shot.go`, `thumb.go` | New files list and previews |
 | `run.go` | `package.json` scripts |
+| `pc_linux.go`, `pc_darwin.go`, `pc_windows.go`, etc. | System-specific parts: autostart, dev server detection, running scripts |
+| `ci/` | Script that tests installing through uninstalling on macOS and Windows |
 | `keep.go` | Saving data written by HTML pages |
 | `servers.go`, `gate.go` | Detecting and proxying running dev servers |
 | `apk.go` | Embedding the PC hostname when serving the APK |
@@ -270,13 +287,10 @@ HTML pages run in an isolated sandbox and can't access the mado UI or unrelated 
 
 ## Uninstalling
 
-Disconnect AI integrations, stop the services and Tailscale endpoints, and remove the files. On your phone, uninstall the app as usual.
+Run this on your PC to remove the AI registration, autostart, and Tailscale endpoints. Then delete the folder it prints to remove your settings and data. On your phone, uninstall the app as usual.
 
 ```bash
-mado agents off
-systemctl --user disable --now mado mado-ports.socket
-for p in 8600 8601 8602 8603 8604; do tailscale serve --https=$p off; done
-rm -r ~/.local/share/mado ~/.local/bin/mado
+mado remove
 ```
 
 ## License

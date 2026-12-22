@@ -25,7 +25,7 @@
     <h1>PCの中を見る、<br>スマホの窓。</h1>
     <p>外からAIに開発を頼んでも、できたファイルはPCの中です。madoなら、その場で開いて確かめられます。先にダウンロードする必要はありません。</p>
     <div class="go"><a class="btn main" href="#install">入れ方を見る</a><a class="btn" href="https://github.com/iiinno/mado">GitHub</a></div>
-    <p class="note">無料のオープンソースです。LinuxのPCと、Android 11以降で使えます。</p>
+    <p class="note">無料のオープンソースです。Windows、Mac、LinuxのPCと、Android 11以降で使えます。</p>
   </div>
   <div class="window" role="img" aria-label="窓の4枚に、madoで開いた看板の絵、コード、ホーム画面、売上レポートが映っている">
     <span class="p1"><img src="img/ja/image.webp" width="1000" height="1950" alt=""></span><span class="p2"><img src="img/ja/code.webp" width="1000" height="1950" alt=""></span><span class="p3"><img src="img/ja/home.webp" width="1000" height="1950" alt=""></span><span class="p4"><img src="img/ja/report.webp" width="1000" height="1950" alt=""></span>
@@ -67,20 +67,22 @@
   <h2>入れ方</h2>
   <ol>
     <li><p>PCとスマホに <a href="https://tailscale.com/download">Tailscale</a> を入れ、同じアカウントでログインします。</p></li>
-    <li><p>PCのターミナルで、次のコマンドを実行します。</p><div class="cmd"><code tabindex="0">curl -fsSL https://iiinno.github.io/mado/install.sh | sh</code><button type="button" data-done="コピーしました">コピー</button></div></li>
+    <li><div><p>PCで、次のコマンドを実行します。</p><h3>Windows(PowerShell)</h3><div class="cmd"><code tabindex="0">irm https://iiinno.github.io/mado/install.ps1 | iex</code><button type="button" data-done="コピーしました">コピー</button></div><h3>Mac、Linux(ターミナル)</h3><div class="cmd"><code tabindex="0">curl -fsSL https://iiinno.github.io/mado/install.sh | sh</code><button type="button" data-done="コピーしました">コピー</button></div></div></li>
     <li><p>表示されたQRコードをスマホで読み取り、開いた画面で「アプリを入れる」を押します。</p></li>
   </ol>
   <p>PCに入っているAIは、導入のときに自動でつなぎます。対応しているのは、Claude Code、Codex、Gemini CLI、Antigravity、Grok、Pi、Cursor、ZCodeです。ほかのAIも、MCPを使えればつなげます。</p>
-  <p>実行する前に<a href="install.sh">スクリプトの中身</a>を読めます。ソースから作る方法と、アンインストールの手順は<a href="https://github.com/iiinno/mado#readme">README</a>にあります。</p>
+  <p>実行する前に、<a href="install.ps1">Windows用</a>と<a href="install.sh">Mac、Linux用</a>のスクリプトの中身を読めます。ソースから作る方法と、アンインストールの手順は<a href="https://github.com/iiinno/mado#readme">README</a>にあります。</p>
 </section>
 </main>
 <footer>
   <p><a href="https://github.com/iiinno/mado">GitHub</a><a href="https://github.com/iiinno/mado/releases/latest">ダウンロード</a><a href="https://github.com/iiinno/mado/issues">不具合を知らせる</a><a href="https://github.com/iiinno/mado/blob/main/LICENSE">MITライセンス</a></p>
-  <p>Android は Google LLC の商標です。madoは、Tailscaleや各AIの提供元とは関係のない個人の制作物です。</p>
+  <p>Android は Google LLC の、Mac は Apple Inc. の、Windows は Microsoft の商標です。madoは、Tailscaleや各AIの提供元とは関係のない個人の制作物です。</p>
 </footer>
 <script>
-const b = document.querySelector(".cmd button"), was = b.textContent;
-b.onclick = async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = b.dataset.done; setTimeout(() => (b.textContent = was), 2000); };
+for (const b of document.querySelectorAll(".cmd button")) {
+  const was = b.textContent;
+  b.onclick = async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = b.dataset.done; setTimeout(() => (b.textContent = was), 2000); };
+}
 </script>
 </body>
 </html>
