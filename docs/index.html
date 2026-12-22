@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mado — PCの中を見る、スマホの窓</title>
+<meta name="description" content="PCのファイルを、スマートフォンから開くビューアです。外からAIに開発を頼んでも、できたファイルをその場で確かめられます。">
+<link rel="canonical" href="https://iiinno.github.io/mado/">
+<link rel="alternate" hreflang="ja" href="https://iiinno.github.io/mado/"><link rel="alternate" hreflang="en" href="https://iiinno.github.io/mado/en/"><link rel="alternate" hreflang="x-default" href="https://iiinno.github.io/mado/en/">
+<meta property="og:type" content="website"><meta property="og:title" content="mado — PCの中を見る、スマホの窓"><meta property="og:description" content="PCのファイルを、スマートフォンから開くビューアです。外からAIに開発を頼んでも、できたファイルをその場で確かめられます。"><meta property="og:url" content="https://iiinno.github.io/mado/"><meta property="og:image" content="https://iiinno.github.io/mado/img/ja/og.png"><meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#eef6f8">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/icon-192.png">
+<link rel="preload" href="img/maru-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><img src="img/icon.svg" width="40" height="40" alt="">mado</a>
+  <nav><a class="wide" href="#use">できること</a><a class="wide" href="#install">入れ方</a><a class="wide" href="https://github.com/iiinno/mado">GitHub</a><a href="en/" lang="en" hreflang="en">English</a></nav>
+</header>
+<main>
+<section class="hero">
+  <div class="say">
+    <h1>PCの中を見る、<br>スマホの窓。</h1>
+    <p>外からAIに開発を頼んでも、できたファイルはPCの中です。madoなら、その場で開いて確かめられます。先にダウンロードする必要はありません。</p>
+    <div class="go"><a class="btn main" href="#install">入れ方を見る</a><a class="btn" href="https://github.com/iiinno/mado">GitHub</a></div>
+    <p class="note">無料のオープンソースです。LinuxのPCと、Android 11以降で使えます。</p>
+  </div>
+  <div class="window" role="img" aria-label="窓の4枚に、madoで開いた看板の絵、コード、ホーム画面、売上レポートが映っている">
+    <span class="p1"><img src="img/ja/image.webp" width="1000" height="1950" alt=""></span><span class="p2"><img src="img/ja/code.webp" width="1000" height="1950" alt=""></span><span class="p3"><img src="img/ja/home.webp" width="1000" height="1950" alt=""></span><span class="p4"><img src="img/ja/report.webp" width="1000" height="1950" alt=""></span>
+  </div>
+</section>
+
+<section class="film" id="film">
+  <h2>動いているところ</h2>
+  <video controls playsinline preload="none" width="1920" height="1080" poster="img/ja/poster.webp" aria-label="madoの紹介動画"><source src="video/mado-ja.mp4" type="video/mp4"></video>
+</section>
+
+<section class="use" id="use">
+  <article class="link">
+    <div class="say"><h2>AIの返答から、<br>そのまま開く</h2><p>AIの返答に、スマホで開けるリンクが付きます。押すと、そのファイルが開きます。<code>main.go:42</code> のように、見てほしい行も指せます。</p></div>
+    <div class="arch"><p class="bubble">合計の計算を直しました。<b>main.go:42</b></p><img src="img/ja/code.webp" width="1000" height="1950" alt="" loading="lazy"></div>
+  </article>
+  <article class="ask">
+    <div class="say"><h2>案を並べて、<br>選んで返す</h2><p>AIの質問がスマホに届きます。案の見本を開いて比べ、選んで一言添えて送ると、AIがそのまま続きを始めます。</p></div>
+    <div class="arch"><img src="img/ja/ask.webp" width="1000" height="1950" alt="" loading="lazy"><img src="img/ja/ask2.webp" width="1000" height="1950" alt="" loading="lazy"></div>
+  </article>
+  <article class="run">
+    <div class="say"><h2>HTMLも、開発中の<br>画面も動く</h2><p>HTMLのファイルは、選ぶだけで動きます。PCで動いている <code>localhost</code> の画面も、公開の設定なしで開けます。コードを直すと、スマホの画面も変わります。</p></div>
+    <div class="arch"><img src="img/ja/site.webp" width="1000" height="1950" alt="" loading="lazy"></div>
+  </article>
+</section>
+
+<section class="kinds">
+  <h2>開けるもの</h2>
+  <dl><div><dt>Markdown</dt><dd>表、数式、図、脚注</dd></div><div><dt>HTML</dt><dd>スクリプトも含めて動きます</dd></div><div><dt>コード、JSON</dt><dd>色分けと行番号</dd></div><div><dt>ログ</dt><dd>追記も自動で出ます</dd></div><div><dt>CSV、TSV</dt><dd>表にします。Shift_JISも読めます</dd></div><div><dt>PDF</dt><dd>見ているページだけを読み込みます</dd></div><div><dt>画像</dt><dd>払うと隣の画像へ移ります</dd></div><div><dt>動画、音声</dt><dd>再生する所から流します</dd></div></dl>
+  <p class="note">Word、Excel、ZIPは表示できません。端末に保存して、別のアプリで開けます。</p>
+</section>
+
+<section class="safe">
+  <h2>見られるのは、<br>自分の端末だけ</h2>
+  <div><ul><li>通信はTailscaleの中だけを通ります。インターネットには公開しません。</li><li>開けるのは、同じアカウントのスマホとタブレット、そしてそのPCだけです。</li><li>ファイルを書き換えたり、消したりする機能はありません。</li><li>.envや秘密鍵など、認証情報に多い名前のファイルは表示しません。</li></ul><p><a href="https://github.com/iiinno/mado#公開する範囲">公開する範囲の詳しい説明</a></p></div>
+</section>
+
+<section class="install" id="install">
+  <h2>入れ方</h2>
+  <ol>
+    <li><p>PCとスマホに <a href="https://tailscale.com/download">Tailscale</a> を入れ、同じアカウントでログインします。</p></li>
+    <li><p>PCのターミナルで、次のコマンドを実行します。</p><div class="cmd"><code tabindex="0">curl -fsSL https://iiinno.github.io/mado/install.sh | sh</code><button type="button" data-done="コピーしました">コピー</button></div></li>
+    <li><p>表示されたQRコードをスマホで読み取り、開いた画面で「アプリを入れる」を押します。</p></li>
+  </ol>
+  <p>PCに入っているAIは、導入のときに自動でつなぎます。対応しているのは、Claude Code、Codex、Gemini CLI、Antigravity、Grok、Pi、Cursor、ZCodeです。ほかのAIも、MCPを使えればつなげます。</p>
+  <p>実行する前に<a href="install.sh">スクリプトの中身</a>を読めます。ソースから作る方法と、アンインストールの手順は<a href="https://github.com/iiinno/mado#readme">README</a>にあります。</p>
+</section>
+</main>
+<footer>
+  <p><a href="https://github.com/iiinno/mado">GitHub</a><a href="https://github.com/iiinno/mado/releases/latest">ダウンロード</a><a href="https://github.com/iiinno/mado/issues">不具合を知らせる</a><a href="https://github.com/iiinno/mado/blob/main/LICENSE">MITライセンス</a></p>
+  <p>Android は Google LLC の商標です。madoは、Tailscaleや各AIの提供元とは関係のない個人の制作物です。</p>
+</footer>
+<script>
+const b = document.querySelector(".cmd button"), was = b.textContent;
+b.onclick = async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = b.dataset.done; setTimeout(() => (b.textContent = was), 2000); };
+</script>
+</body>
+</html>

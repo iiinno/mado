@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mado — a window into your PC, on your phone</title>
+<meta name="description" content="Open the files on your PC from your phone. When you hand work to an AI agent from outside, you can check what it made on the spot.">
+<link rel="canonical" href="https://iiinno.github.io/mado/en/">
+<link rel="alternate" hreflang="ja" href="https://iiinno.github.io/mado/"><link rel="alternate" hreflang="en" href="https://iiinno.github.io/mado/en/"><link rel="alternate" hreflang="x-default" href="https://iiinno.github.io/mado/en/">
+<meta property="og:type" content="website"><meta property="og:title" content="mado — a window into your PC, on your phone"><meta property="og:description" content="Open the files on your PC from your phone. When you hand work to an AI agent from outside, you can check what it made on the spot."><meta property="og:url" content="https://iiinno.github.io/mado/en/"><meta property="og:image" content="https://iiinno.github.io/mado/img/en/og.png"><meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#eef6f8">
+<link rel="icon" href="../img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../img/icon-192.png">
+<link rel="preload" href="../img/maru-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><img src="../img/icon.svg" width="40" height="40" alt="">mado</a>
+  <nav><a class="wide" href="#use">Features</a><a class="wide" href="#install">Install</a><a class="wide" href="https://github.com/iiinno/mado">GitHub</a><a href="../" lang="ja" hreflang="ja">日本語</a></nav>
+</header>
+<main>
+<section class="hero">
+  <div class="say">
+    <h1>A window into<br>your PC.</h1>
+    <p>You ask an AI agent to build something while you're out. The files it makes stay on your PC. mado opens them right on your phone, with nothing to download first.</p>
+    <div class="go"><a class="btn main" href="#install">Get mado</a><a class="btn" href="https://github.com/iiinno/mado">GitHub</a></div>
+    <p class="note">Free and open source. For Linux PCs and Android 11 or later.</p>
+  </div>
+  <div class="window" role="img" aria-label="A window with four panes showing a picture, code, the home screen and a sales report opened in mado">
+    <span class="p1"><img src="../img/en/image.webp" width="1000" height="1950" alt=""></span><span class="p2"><img src="../img/en/code.webp" width="1000" height="1950" alt=""></span><span class="p3"><img src="../img/en/home.webp" width="1000" height="1950" alt=""></span><span class="p4"><img src="../img/en/report.webp" width="1000" height="1950" alt=""></span>
+  </div>
+</section>
+
+<section class="film" id="film">
+  <h2>See it work</h2>
+  <video controls playsinline preload="none" width="1920" height="1080" poster="../img/en/poster.webp" aria-label="mado introduction video"><source src="../video/mado-en.mp4" type="video/mp4"></video>
+</section>
+
+<section class="use" id="use">
+  <article class="link">
+    <div class="say"><h2>Open files straight from<br>the AI's reply</h2><p>The AI adds links that work on your phone. Tap one and the file opens. A link can point at a line, such as <code>main.go:42</code>.</p></div>
+    <div class="arch"><p class="bubble">I fixed how the total is calculated.<b>main.go:42</b></p><img src="../img/en/code.webp" width="1000" height="1950" alt="" loading="lazy"></div>
+  </article>
+  <article class="ask">
+    <div class="say"><h2>Compare the options,<br>then answer</h2><p>Questions from the AI reach your phone with previews. Open them, pick one, add a note, and the AI carries on from there.</p></div>
+    <div class="arch"><img src="../img/en/ask.webp" width="1000" height="1950" alt="" loading="lazy"><img src="../img/en/ask2.webp" width="1000" height="1950" alt="" loading="lazy"></div>
+  </article>
+  <article class="run">
+    <div class="say"><h2>Pages and dev servers,<br>running</h2><p>Pick an HTML file and it runs. Open whatever is running on your PC's <code>localhost</code> without exposing it. Edit the code and the screen on your phone updates.</p></div>
+    <div class="arch"><img src="../img/en/site.webp" width="1000" height="1950" alt="" loading="lazy"></div>
+  </article>
+</section>
+
+<section class="kinds">
+  <h2>What it opens</h2>
+  <dl><div><dt>Markdown</dt><dd>Tables, math, diagrams, footnotes</dd></div><div><dt>HTML</dt><dd>Runs, scripts included</dd></div><div><dt>Code, JSON</dt><dd>Highlighting and line numbers</dd></div><div><dt>Logs</dt><dd>New lines appear as they're written</dd></div><div><dt>CSV, TSV</dt><dd>Shown as a table</dd></div><div><dt>PDF</dt><dd>Loads only the pages you're on</dd></div><div><dt>Images</dt><dd>Swipe to the next one</dd></div><div><dt>Video, audio</dt><dd>Streams from where you play</dd></div></dl>
+  <p class="note">Word, Excel and ZIP files can't be shown. Save them to your phone and open them in another app.</p>
+</section>
+
+<section class="safe">
+  <h2>Only your own devices<br>can look in</h2>
+  <div><ul><li>Everything travels inside your Tailscale network. Nothing is exposed to the internet.</li><li>Only phones and tablets on your account, and the PC itself, can connect.</li><li>mado has no way to edit or delete your files.</li><li>Files whose names suggest secrets, such as .env and private keys, are not shown.</li></ul><p><a href="https://github.com/iiinno/mado/blob/main/README.en.md">More on who can see what</a></p></div>
+</section>
+
+<section class="install" id="install">
+  <h2>Install</h2>
+  <ol>
+    <li><p>Install <a href="https://tailscale.com/download">Tailscale</a> on your PC and phone, and log in with the same account.</p></li>
+    <li><p>Run this in a terminal on your PC.</p><div class="cmd"><code tabindex="0">curl -fsSL https://iiinno.github.io/mado/install.sh | sh</code><button type="button" data-done="Copied">Copy</button></div></li>
+    <li><p>Scan the QR code with your phone, then tap “Install app” on the page that opens.</p></li>
+  </ol>
+  <p>Setup connects the AI agents already on your PC: Claude Code, Codex, Gemini CLI, Antigravity, Grok, Pi, Cursor and ZCode. Any other agent that speaks MCP works too.</p>
+  <p>You can <a href="../install.sh">read the script</a> before you run it. The <a href="https://github.com/iiinno/mado/blob/main/README.en.md">README</a> covers building from source and uninstalling.</p>
+</section>
+</main>
+<footer>
+  <p><a href="https://github.com/iiinno/mado">GitHub</a><a href="https://github.com/iiinno/mado/releases/latest">Releases</a><a href="https://github.com/iiinno/mado/issues">Report a problem</a><a href="https://github.com/iiinno/mado/blob/main/LICENSE">MIT License</a></p>
+  <p>Android is a trademark of Google LLC. mado is an independent project, not affiliated with Tailscale or the makers of the AI agents.</p>
+</footer>
+<script>
+const b = document.querySelector(".cmd button"), was = b.textContent;
+b.onclick = async () => { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = b.dataset.done; setTimeout(() => (b.textContent = was), 2000); };
+</script>
+</body>
+</html>
