@@ -28,7 +28,7 @@ export const desk = {
 
 const open1 = (c) => c.ask && !c.answer;
 const line = (id, k, cls, title, sub, key = id) => `<a class="row b ai${cls && " is-" + cls}" data-key="ai:${key}" href="/ai/${id}" data-p=":ai:${id}" data-k="ai">${badge(k)}<span><b>${esc(title)}</b><small>${sub}</small></span></a>`;
-const jobRow = (j) => line(j.id, j.state === "wait" ? "wait" : j.state === "done" ? "done" : "run", j.state, j.title || place(j.dir), `${who(j.agent)} · ${place(j.dir)} · ` + (j.state === "done" ? `${ago(j.at)}に終了` : j.state === "wait" ? "許可を待っています" : span(Date.now() - j.since) + (j.doing ? " · " + esc(j.doing) : "")));
+const jobRow = (j) => line(j.id, j.state === "wait" ? "wait" : j.state === "done" ? "done" : "run", j.state, j.title || place(j.dir), `${who(j.agent)} · ${j.title ? place(j.dir) + " · " : ""}` + (j.state === "done" ? `${ago(j.at)}に終了` : j.state === "wait" ? "許可を待っています" : span(Date.now() - j.since) + (j.doing ? " · " + esc(j.doing) : "")));
 const cardRow = (c) => line(c.id, c.ask ? "ask" : "show", c.ask && !c.answer ? "wait" : "", c.text, `${who(c.agent)} · ${place(c.dir)} · ${c.answer ? "回答済み" : ago(c.at)}`);
 const call = (c) => `<a class="big b call" data-key="ai:${c.id}" href="/ai/${c.id}" data-p=":ai:${c.id}" data-k="ai"><span><em>${who(c.agent)}が答えを待っています</em><b>${esc(c.text)}</b><small>${c.items?.length ? c.items.length + "つの案 · " : ""}${place(c.dir)}</small></span>${badge("ask")}</a>`;
 

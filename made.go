@@ -33,6 +33,9 @@ var built = map[string]bool{"build": true, "dist": true, "out": true, "target": 
 // 機械が付けた名前。貼り付けた画像の控えなどで、人に見せるために作ったものではない。
 var machineName = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-`)
 
+// アプリのアイコンを大きさ違いで書き出したもの。1つ直すたびに何枚もできる
+var appIcon = regexp.MustCompile(`(?i)^(icon|favicon|apple-touch-icon|android-chrome|maskable)[-_@.0-9x]*(maskable)?[-_@.0-9x]*\.(png|webp|ico|svg)$`)
+
 func inBuilt(dir string) bool {
 	for part := range strings.SplitSeq(dir, "/") {
 		if built[part] || strings.HasSuffix(part, ".egg-info") {
@@ -52,7 +55,7 @@ func (s *Snapshot) Made(limit int, days int) (made []Made, code []Coded) {
 	proj := map[string]*Coded{}
 	for i := range s.entries {
 		e := &s.entries[i]
-		if e.isDir || e.mtime < cutoff || skip[e.dir] || generated(e.name) || machineName.MatchString(e.name) {
+		if e.isDir || e.mtime < cutoff || skip[e.dir] || generated(e.name) || machineName.MatchString(e.name) || appIcon.MatchString(e.name) {
 			continue
 		}
 		switch kindOf(e.name) {

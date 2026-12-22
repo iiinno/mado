@@ -282,6 +282,8 @@ func TestMade(t *testing.T) {
 	write(t, home+"/p/app/report.md", "---\na: b\n---\n# **結果**の[報告](x.md)\n\n- 速くなった\n")
 	write(t, home+"/p/app/build/reports/x.html", "<title>x</title>")
 	write(t, home+"/p/app/main.go", "package main")
+	write(t, home+"/p/logo/icon-512.png", "")
+	write(t, home+"/p/art/icon-ideas.png", "")
 	var v struct {
 		Made []Made
 		Code []Coded
@@ -295,6 +297,12 @@ func TestMade(t *testing.T) {
 	}
 	if slices.ContainsFunc(v.Made, func(m Made) bool { return strings.Contains(m.Path, "/build/") }) {
 		t.Error("ビルドで出たものが並んだ")
+	}
+	has := func(name string) bool {
+		return slices.ContainsFunc(v.Made, func(m Made) bool { return strings.HasSuffix(m.Path, name) })
+	}
+	if has("icon-512.png") || !has("icon-ideas.png") {
+		t.Errorf("外すのは、大きさ違いのアイコンだけ: %+v", v.Made)
 	}
 	if !slices.ContainsFunc(v.Code, func(c Coded) bool { return c.Path == home+"/p/app" && c.Count == 1 }) {
 		t.Errorf("コードのまとまりが違う: %+v", v.Code)
