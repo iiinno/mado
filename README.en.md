@@ -2,7 +2,9 @@
 
 # mado
 
-[Website](https://iiinno.github.io/mado/) · [Releases](https://github.com/iiinno/mado/releases/latest) · [日本語](README.md)
+[Website](https://iiinno.github.io/mado/en/) · [Releases](https://github.com/iiinno/mado/releases/latest) · [日本語](README.md)
+
+[![Watch the mado introduction on the website](docs/img/en/poster.webp)](https://iiinno.github.io/mado/en/)
 
 A read-only viewer for reading files on your PC from your phone over Tailscale. It loads only the parts you need without downloading the whole file first. Viewed images and other assets may remain in your browser cache.
 

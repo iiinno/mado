@@ -4,6 +4,8 @@
 
 [公式サイト](https://iiinno.github.io/mado/) · [ダウンロード](https://github.com/iiinno/mado/releases/latest) · [English](README.en.md)
 
+[![madoの紹介動画を公式サイトで見る](docs/img/ja/poster.webp)](https://iiinno.github.io/mado/)
+
 PCのファイルを、Tailscale経由でスマートフォンから読むための閲覧専用ビューアです。先にダウンロードしなくても、必要な部分だけを読み込んで表示します。表示した画像などは、ブラウザの一時保存に残ることがあります。
 
 サーバーはGoの実行ファイル1つで動きます。スマートフォンでは、Androidアプリかブラウザで使います。
