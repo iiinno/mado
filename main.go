@@ -25,6 +25,7 @@ type Place struct {
 type Config struct {
 	Listen   string   `json:"listen"`   // PC内だけで待ち受けるアドレス
 	Port     int      `json:"port"`     // tailscale serve で見せるポート
+	Servers  []int    `json:"servers"`  // 開発サーバーを見せるポート。この数だけ同時に開ける
 	Roots    []string `json:"roots"`    // 開いてよい範囲
 	Hidden   []string `json:"hidden"`   // ホーム直下の隠しフォルダのうち、見せるもの
 	Index    []string `json:"index"`    // 検索と「最近」の対象
@@ -101,7 +102,7 @@ func serve(dir string, c *Config, home string) error {
 		time.Sleep(3 * time.Second)
 	}
 	fence := newFence(dir, c, home)
-	s := &Server{fence: fence, names: Names{home, c.Projects}, app: filepath.Join(dir, "dist", "mado.apk"), index: newIndex(fence, c.Index, c.Skip), places: c.Places, key: key, data: data, thumbs: make(chan struct{}, 4)}
+	s := &Server{servers: newServers(fence, c.Servers, filepath.Join(data, "servers.json"), askPorts), fence: fence, names: Names{home, c.Projects}, app: filepath.Join(dir, "dist", "mado.apk"), index: newIndex(fence, c.Index, c.Skip), places: c.Places, key: key, data: data, thumbs: make(chan struct{}, 4)}
 	web, err := fs.Sub(embedded, "web")
 	if err != nil {
 		return err
@@ -117,10 +118,17 @@ func serve(dir string, c *Config, home string) error {
 			log.Printf("走査が遅いため、最も件数の多い %s (%d件) を config.json の skip に足すことを検討してください", top, n)
 		}
 	}()
-	access := &Access{hosts: []string{host, c.Listen}, devices: c.Devices, lookup: whois, cache: map[string]cached{}}
+	access := &Access{hosts: []string{host, c.Listen}, gates: c.Servers, devices: c.Devices, lookup: whois, cache: map[string]cached{}}
 	log.Printf("https://%s (内部 http://%s)", host, c.Listen)
 	srv := &http.Server{Addr: c.Listen, Handler: access.Wrap(s.Handler()), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	return srv.ListenAndServe()
+}
+
+func show(md bool, label, u string) {
+	if md {
+		u = "[" + strings.NewReplacer("[", `\[`, "]", `\]`).Replace(label) + "](" + strings.NewReplacer("(", "%28", ")", "%29").Replace(u) + ")"
+	}
+	fmt.Println(u)
 }
 
 // link は、開けないファイルのURLを出さない。AIが貼ったリンクを押してから断られるのを防ぐ。
@@ -133,7 +141,17 @@ func link(dir string, c *Config, home string, args []string) error {
 		return err
 	}
 	fence, names, bad := newFence(dir, c, home), Names{home, c.Projects}, 0
+	servers := newServers(fence, nil, "", listening)
 	for _, p := range fs.Args() {
+		if port, rest, ok := splitLocal(p); ok {
+			if _, err := servers.find(port); err != nil {
+				log.Printf("%s: %v", p, err)
+				bad++
+			} else {
+				show(*md, "localhost:"+strconv.Itoa(port), "https://"+host+localLink(port, rest))
+			}
+			continue
+		}
 		abs, err := filepath.Abs(p)
 		if err != nil {
 			return err
@@ -152,15 +170,11 @@ func link(dir string, c *Config, home string, args []string) error {
 			bad++
 			continue
 		}
-		u := "https://" + host + names.URL(n.path, line)
-		if *md {
-			label := filepath.Base(n.path)
-			if line > 0 {
-				label += ":" + strconv.Itoa(line)
-			}
-			u = "[" + strings.NewReplacer("[", `\[`, "]", `\]`).Replace(label) + "](" + strings.NewReplacer("(", "%28", ")", "%29").Replace(u) + ")"
+		label := filepath.Base(n.path)
+		if line > 0 {
+			label += ":" + strconv.Itoa(line)
 		}
-		fmt.Println(u)
+		show(*md, label, "https://"+host+names.URL(n.path, line))
 	}
 	if bad > 0 {
 		return fmt.Errorf("%d件は開けません", bad)
@@ -174,6 +188,7 @@ func main() {
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, `使い方:
   mado link <パス>…      スマホで開けるURLを表示する。main.go:42 のように行も指せる
+  mado link http://localhost:5173/…  動いている開発サーバーを、スマホで開くURLを表示する
   mado link -m <パス>…   [ファイル名](URL) の形で表示する。チャットに貼るとき用
   mado setup             このPCで使えるようにして、スマホで読み取るQRコードを出す
   mado serve             サーバーを動かす`)
@@ -188,6 +203,14 @@ func main() {
 			log.Fatal(err)
 		}
 		*dir = filepath.Dir(filepath.Dir(exe))
+	}
+	if flag.Arg(0) == "ports" { // mado-ports.socket が呼ぶ
+		all, err := listening()
+		if err != nil {
+			log.Fatal(err)
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(all)
+		return
 	}
 	c, home, err := loadConfig(*dir)
 	if err != nil {

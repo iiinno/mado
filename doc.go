@@ -43,6 +43,7 @@ type Doc struct {
 	Note    string    `json:"note,omitempty"`
 	Entries []Hit     `json:"ls,omitempty"`
 	Hidden  int       `json:"hidden,omitempty"`
+	Servers []Live    `json:"servers,omitempty"` // このフォルダで動いている開発サーバー
 }
 
 type Chunk struct {

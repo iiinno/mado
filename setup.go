@@ -35,6 +35,31 @@ ReadWritePaths="{{DIR}}/data"
 WantedBy=default.target
 `
 
+// サーバー本体は閉じ込めてあり、ほかのプロセスを調べられない。待ち受けの一覧だけを、聞かれたときに答える小さな係を別に置く
+const portsSocketUnit = `# mado setup が書いたファイル
+[Unit]
+Description=mado (動いている開発サーバーの一覧)
+
+[Socket]
+ListenStream=%t/` + portsSocket + `
+SocketMode=0600
+Accept=yes
+
+[Install]
+WantedBy=sockets.target
+`
+
+const portsUnit = `# mado setup が書いたファイル
+[Unit]
+Description=mado (動いている開発サーバーの一覧)
+
+[Service]
+ExecStart="{{DIR}}/bin/mado" ports
+StandardInput=null
+StandardOutput=socket
+NoNewPrivileges=yes
+`
+
 func run(name string, args ...string) (string, error) {
 	out, err := exec.Command(name, args...).CombinedOutput()
 	text := strings.TrimSpace(string(out))
@@ -103,19 +128,21 @@ func installService(dir string) error {
 	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o700); err != nil {
 		return err
 	}
-	path := filepath.Join(conf, "systemd", "user", "mado.service")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	units := filepath.Join(conf, "systemd", "user")
+	if err := os.MkdirAll(units, 0o755); err != nil {
 		return err
 	}
-	// 以前の版は、リポジトリの中のファイルへのリンクを置いていた
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
+	for name, body := range map[string]string{"mado.service": unit, "mado-ports.socket": portsSocketUnit, "mado-ports@.service": portsUnit} {
+		path := filepath.Join(units, name)
+		// 以前の版は、リポジトリの中のファイルへのリンクを置いていた
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(strings.ReplaceAll(body, "{{DIR}}", strings.ReplaceAll(dir, "%", "%%"))), 0o644); err != nil {
+			return err
+		}
 	}
-	body := strings.ReplaceAll(unit, "{{DIR}}", strings.ReplaceAll(dir, "%", "%%"))
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		return err
-	}
-	for _, args := range [][]string{{"daemon-reload"}, {"enable", "mado"}, {"restart", "mado"}} {
+	for _, args := range [][]string{{"daemon-reload"}, {"enable", "mado", "mado-ports.socket"}, {"restart", "mado-ports.socket", "mado"}} {
 		if _, err := run("systemctl", append([]string{"--user"}, args...)...); err != nil {
 			return err
 		}
@@ -136,6 +163,7 @@ func waitFor(url string) error {
 	return errors.New("サーバーが応答しません。journalctl --user -u mado -n 20 で理由を確かめてください")
 }
 
+// publish は、mado のポートと、開発サーバーの窓口を、Tailscale の中だけに公開する。どれも mado が受けて、相手を確かめてから通す。
 func publish(host string, c *Config) error {
 	target := "http://" + c.Listen
 	out, err := run("tailscale", "serve", "status", "--json")
@@ -150,18 +178,24 @@ func publish(host string, c *Config) error {
 	if err := json.Unmarshal([]byte(out), &now); err != nil {
 		return err
 	}
-	if web, used := now.Web[host]; used {
-		proxy := web.Handlers["/"].Proxy
-		if proxy == target {
-			return nil
+	for i, port := range append([]int{c.Port}, c.Servers...) {
+		if web, used := now.Web[fmt.Sprintf("%s:%d", hostname(host), port)]; used {
+			proxy := web.Handlers["/"].Proxy
+			if proxy == target {
+				continue
+			}
+			key := "port"
+			if i > 0 {
+				key = "servers"
+			}
+			return fmt.Errorf("ポート%dは別の用途 (%s) で使っています。config.json の %s を変えて、もう一度実行してください", port, proxy, key)
 		}
-		return fmt.Errorf("ポート%dは別の用途 (%s) で使っています。config.json の port を変えて、もう一度実行してください", c.Port, proxy)
-	}
-	if _, err := run("tailscale", "serve", "--bg", fmt.Sprintf("--https=%d", c.Port), target); err != nil {
-		if strings.Contains(strings.ToLower(err.Error()), "denied") {
-			return errors.New("公開する許可がありません。sudo tailscale set --operator=$USER のあと、もう一度実行してください")
+		if _, err := run("tailscale", "serve", "--bg", fmt.Sprintf("--https=%d", port), target); err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "denied") {
+				return errors.New("公開する許可がありません。sudo tailscale set --operator=$USER のあと、もう一度実行してください")
+			}
+			return err
 		}
-		return err
 	}
 	return nil
 }

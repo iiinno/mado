@@ -23,6 +23,7 @@ type Device struct {
 
 type Access struct {
 	hosts   []string // Host ヘッダーとして受け付ける値
+	gates   []int    // 開発サーバーへの窓口。mado と同じ名前で、ポートだけが違う
 	devices []string // 空なら「自分のスマホとこのPC」だけ
 	lookup  func(ctx context.Context, ip string) (*Device, error)
 
@@ -127,15 +128,21 @@ func (a *Access) check(ctx context.Context, ip string) (string, bool) {
 	return c.name, c.ok
 }
 
+// sameName は、mado と同じ名前の Host か Origin かを見る。ポートは問わない。
+func (a *Access) sameName(host string) bool {
+	return slices.ContainsFunc(a.hosts, func(h string) bool { return hostname(h) == hostname(host) })
+}
+
 func (a *Access) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, gate := gateOf(a.gates, r.Host)
 		// OPTIONS は、隔離したHTMLが独自のヘッダーを付けて読む前に、ブラウザが送る問い合わせ
-		if r.Method != "GET" && r.Method != "HEAD" && (r.Method != "OPTIONS" || !strings.HasPrefix(r.URL.Path, "/view/")) {
+		if !gate && r.Method != "GET" && r.Method != "HEAD" && (r.Method != "OPTIONS" || !strings.HasPrefix(r.URL.Path, "/view/")) {
 			http.Error(w, "読み取り専用です", http.StatusMethodNotAllowed)
 			return
 		}
 		// DNSリバインディング対策。知らない Host は受けない。
-		if !slices.Contains(a.hosts, r.Host) {
+		if !slices.Contains(a.hosts, r.Host) && !(gate && a.sameName(r.Host)) {
 			http.Error(w, "不明なホスト名です", http.StatusMisdirectedRequest)
 			return
 		}
@@ -144,9 +151,16 @@ func (a *Access) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		// 他サイトのページからの読み込みを断る。リンクで開く操作と、隔離したHTMLの部品だけは通す。
+		// same-site は、同じPCの別のポートのページのこと。開発サーバーの画面に、PCのファイルは読ませない。
 		_, part := sitePart(r)
-		if r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.Header.Get("Sec-Fetch-Mode") != "navigate" &&
-			!strings.HasPrefix(r.URL.Path, "/view/") && !part {
+		site, foreign := r.Header.Get("Sec-Fetch-Site"), false
+		if gate { // 窓口は書き込みも通すので、WebSocketやフォームを含めて、送り主がこのPCの画面であることを確かめる
+			from, err := url.Parse(r.Header.Get("Origin"))
+			foreign = site == "cross-site" && r.Header.Get("Sec-Fetch-Mode") != "navigate" || r.Header.Get("Origin") != "" && (err != nil || !a.sameName(from.Host))
+		} else {
+			foreign = (site == "cross-site" || site == "same-site") && r.Header.Get("Sec-Fetch-Mode") != "navigate" && !strings.HasPrefix(r.URL.Path, "/view/") && !part
+		}
+		if foreign {
 			http.Error(w, "他のサイトからは読み込めません", http.StatusForbidden)
 			return
 		}

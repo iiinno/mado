@@ -36,6 +36,10 @@ type Server struct {
 	thumbs chan struct{}
 	parts  Parts
 
+	servers *Servers
+	proxy   http.Handler
+	small   func(http.Handler) http.HandlerFunc // 圧縮して送る
+
 	build  string // 画面側ファイルの版。中身が変わればURLも変わる
 	vendor string // 外部の部品だけの版。画面を直しても変わらず、端末に残せる
 	shell  []byte
@@ -43,7 +47,7 @@ type Server struct {
 }
 
 const appCSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; " +
-	"media-src 'self'; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	"media-src 'self'; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'%s; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 func fail(w http.ResponseWriter, err error) {
 	switch {
@@ -88,7 +92,7 @@ func (s *Server) prepareWeb(web fs.FS) error {
 	}); err != nil {
 		return err
 	}
-	h.Write([]byte(s.names.home + "\n" + s.names.projects)) // 端末に残した画面の枠も、設定に合わせて入れ替える
+	fmt.Fprint(h, s.names.home, "\n", s.names.projects, s.servers.gates) // 端末に残した画面の枠も、設定に合わせて入れ替える
 	s.web, s.build, s.vendor = web, fmt.Sprintf("%x", h.Sum64()), fmt.Sprintf("%x", vendor.Sum64())
 	page, err := fs.ReadFile(web, "index.html")
 	s.shell = []byte(strings.NewReplacer("__BUILD__", s.build, "__VENDOR__", s.vendor, "__HOME__", html.EscapeString(s.names.home), "__PROJECTS__", html.EscapeString(s.names.projects), "__TAKEN__", strings.Join(taken, " ")).Replace(string(page)))
@@ -97,10 +101,15 @@ func (s *Server) prepareWeb(web fs.FS) error {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	s.proxy = s.newProxy()
 	page := func(w http.ResponseWriter, r *http.Request) {
+		frames := ""
+		for _, g := range s.servers.gates {
+			frames += " " + s.gateOrigin(r, g)
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Content-Security-Policy", appCSP)
+		w.Header().Set("Content-Security-Policy", fmt.Sprintf(appCSP, frames))
 		w.Write(s.shell)
 	}
 	// どのパスを指すかは画面側が読み取る。開いているサイトが枠の中で移ってきたときは、行き先を親の画面へ伝え、サイトのフォルダの中で開き直す
@@ -157,11 +166,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/doc", s.handleDoc)
 	mux.HandleFunc("/api/chunk", s.handleChunk)
 	mux.HandleFunc("/api/search", s.handleSearch)
+	mux.HandleFunc("/api/server", s.handleServer)
 
 	small, err := gzhttp.NewWrapper(gzhttp.EnableZstd(true), gzhttp.PreferZstd(true), gzhttp.MinSize(600))
 	if err != nil {
 		log.Fatal(err)
 	}
+	s.small = small
 	root := http.NewServeMux()
 	root.Handle("/", small(mux))
 	// 動画や画像は Range のまま流し、更新の通知はためずに送るので、圧縮を通さない。
@@ -171,6 +182,10 @@ func (s *Server) Handler() http.Handler {
 	root.HandleFunc("/api/watch", s.handleWatch)
 	root.HandleFunc("/mado.apk", s.handleApp)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if g, ok := gateOf(s.servers.gates, r.Host); ok {
+			s.handleGate(w, r, g)
+			return
+		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		if from, ok := sitePart(r); ok {
@@ -242,6 +257,13 @@ func (s *Server) handleDoc(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
+	if d.Kind == KDir && !s.fence.isRoot(n.path) {
+		for _, v := range s.servers.List(0) {
+			if within(v.Dir, n.real) {
+				d.Servers = append(d.Servers, v)
+			}
+		}
+	}
 	sendJSON(w, d)
 }
 
@@ -302,7 +324,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	for _, p := range s.places {
 		names[p.Path] = p.Name
 	}
-	sendJSON(w, map[string]any{"places": places, "names": names, "recent": snap.Recent(want, 80, 4), "app": s.appVersion()})
+	sendJSON(w, map[string]any{"places": places, "names": names, "recent": snap.Recent(want, 80, 4), "app": s.appVersion(), "servers": s.servers.List(400 * time.Millisecond)})
 }
 
 var pastedLine = regexp.MustCompile(`(?::(\d+)(?::\d+)?|#L(\d+).*)$`)
@@ -354,6 +376,9 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		go s.index.Since(time.Now().Add(-20 * time.Second))
 	}
 	out := map[string]any{"hits": snap.Search(strings.ReplaceAll(q, "/", " "), 60)}
+	if port, rest, ok := splitLocal(strings.Trim(strings.TrimSpace(q), "`\"'<>()「」")); ok {
+		out["server"] = localLink(port, rest)
+	}
 	if n, line := s.pastedPath(q); n != nil {
 		k := KDir
 		if !n.info.IsDir() {

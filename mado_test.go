@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,7 +55,7 @@ func setup(t *testing.T) (home string, srv *Server, h http.Handler) {
 		}
 	}
 	f := &Fence{home: home, roots: []string{home}, hidden: []string{home + "/.t3/scratch"}, blocks: []string{home + "/data"}}
-	srv = &Server{fence: f, names: Names{home, home + "/p"}, index: newIndex(f, []string{home, home + "/.t3/scratch"}, []string{"node_modules"}), key: make([]byte, 32), data: home + "/data", thumbs: make(chan struct{}, 1)}
+	srv = &Server{servers: newServers(f, []int{8601, 8602}, home+"/servers.json", func() ([]Port, error) { return nil, nil }), fence: f, names: Names{home, home + "/p"}, index: newIndex(f, []string{home, home + "/.t3/scratch"}, []string{"node_modules"}), key: make([]byte, 32), data: home + "/data", thumbs: make(chan struct{}, 1)}
 	web, _ := fs.Sub(embedded, "web")
 	if err := srv.prepareWeb(web); err != nil {
 		t.Fatal(err)
@@ -392,5 +394,194 @@ func TestDecodeText(t *testing.T) {
 	}
 	if s, _ := decodeText([]byte("途中で切れたあ")[:20]); !strings.HasPrefix(s, "途中で切れた") {
 		t.Errorf("途切れたUTF-8を読めない: %q", s)
+	}
+}
+
+// serverPage は、開発サーバーの代わりになるサーバーを、home/p で起動したものとして登録する。
+func serverPage(t *testing.T, home string, s *Server, h http.HandlerFunc) int {
+	t.Helper()
+	up := httptest.NewServer(h)
+	t.Cleanup(up.Close)
+	addr := strings.TrimPrefix(up.URL, "http://")
+	port, _ := strconv.Atoi(addr[strings.LastIndex(addr, ":")+1:])
+	old := s.servers.ask
+	s.servers.ask = func() ([]Port, error) {
+		all, err := old()
+		return append(all, Port{Port: port, Addr: addr, Dir: home + "/p", ID: addr}), err
+	}
+	return port
+}
+
+func TestServerReach(t *testing.T) {
+	home, s, h := setup(t)
+	port := serverPage(t, home, s, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, "<title>店 &amp; 本</title>")
+	})
+	old := s.servers.ask
+	s.servers.ask = func() ([]Port, error) {
+		all, err := old()
+		return append(all, Port{Port: 3773, Addr: "127.0.0.1:1", Dir: home, ID: "a"}, Port{Port: 9000, Addr: "127.0.0.1:1", Dir: home + "/.ssh", ID: "b"}, Port{Port: 9001, Addr: "127.0.0.1:1", Dir: "/usr", ID: "c"}), err
+	}
+	if got := s.servers.List(time.Second); len(got) != 1 || got[0].Port != port || got[0].Title != "店 & 本" {
+		t.Errorf("一覧: %+v", got)
+	}
+	// ホームで起動した常駐アプリ、隠すフォルダ、範囲の外で起動したものには、つながない
+	for _, p := range []int{3773, 9000, 9001, 22} {
+		if w := get(h, "/api/server?port="+strconv.Itoa(p)); w.Code != 404 {
+			t.Errorf("%d が開いた: %d", p, w.Code)
+		}
+		if w := gated(h, "GET", sidePath+strconv.Itoa(p)+"/"); w.Code == 200 {
+			t.Errorf("%d に窓口から届いた", p)
+		}
+	}
+	w := get(h, "/api/server?port="+strconv.Itoa(port), "X-Forwarded-Proto", "https")
+	if !strings.Contains(w.Body.String(), `"at":"https://pc:8601"`) {
+		t.Errorf("窓口: %s", w.Body)
+	}
+	// 開き直しても同じ窓口を使い、起動し直しても覚えている
+	if g, _ := s.servers.gate(port); g != 8601 {
+		t.Errorf("窓口が変わった: %d", g)
+	}
+	if again := newServers(s.fence, s.servers.gates, s.servers.file, s.servers.ask); again.behind(8601) != port {
+		t.Error("窓口の割り当てを忘れた")
+	}
+}
+
+func gated(h http.Handler, method, path string, header ...string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, nil)
+	r.Host = "pc:8601"
+	r.Header.Set("X-Forwarded-Proto", "https")
+	for i := 0; i < len(header); i += 2 {
+		r.Header.Add(header[i], header[i+1])
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func TestGate(t *testing.T) {
+	home, s, h := setup(t)
+	var seen http.Header
+	var host string
+	port := 0
+	port = serverPage(t, home, s, func(w http.ResponseWriter, r *http.Request) {
+		seen, host = r.Header.Clone(), r.Host
+		local := "http://localhost:" + strconv.Itoa(port)
+		w.Header().Set("Access-Control-Allow-Origin", local)
+		w.Header().Add("Set-Cookie", "sid=1; Domain=localhost; Path=/api; HttpOnly; SameSite=Lax")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Clear-Site-Data", `"cookies"`)
+		switch r.URL.Path {
+		case "/go":
+			http.Redirect(w, r, local+"/next?x=1", http.StatusFound)
+		case "/page":
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, `<!doctype html><html><head class="a"><script src="http://localho`)
+			w.(http.Flusher).Flush()
+			io.WriteString(w, fmt.Sprintf(`st:%d/app.js"></script></head><p>%s</p>`, port, local))
+		case "/part":
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, "<p>部分</p>")
+		}
+	})
+	if _, err := s.servers.gate(port); err != nil {
+		t.Fatal(err)
+	}
+	mark := cookieMark(port)
+	w := gated(h, "POST", "/go", "Origin", "https://pc:8601", "Referer", "https://pc:8601/cart?x=1", "Tailscale-User-Login", "me@example.com", "Cookie", "t3_session=himitsu; "+mark+"sid=1; m1.other=2")
+	local := "http://localhost:" + strconv.Itoa(port)
+	if host != strings.TrimPrefix(local, "http://") || seen.Get("Origin") != local || seen.Get("Referer") != local+"/cart?x=1" {
+		t.Errorf("localhost として届いていない: %s %v", host, seen)
+	}
+	if seen.Get("Cookie") != "sid=1" || seen.Get("Tailscale-User-Login") != "" {
+		t.Errorf("ほかのアプリのクッキーか、利用者の名前が渡った: %v", seen)
+	}
+	if got := w.Header().Get("Location"); got != "https://pc:8601/next?x=1" {
+		t.Errorf("Location: %s", got)
+	}
+	if w.Header().Get("Access-Control-Allow-Origin") != "https://pc:8601" || w.Header().Get("X-Frame-Options") != "" || w.Header().Get("Clear-Site-Data") != "" {
+		t.Errorf("帰りのヘッダー: %v", w.Header())
+	}
+	if got := w.Header().Get("Set-Cookie"); got != mark+"sid=1; HttpOnly; SameSite=Lax; Path=/; Secure" {
+		t.Errorf("Set-Cookie: %s", got)
+	}
+	// 画面には部品を足し、途中で切れたURLも直す。文の中の文字は変えない
+	body := gated(h, "GET", "/page", "Sec-Fetch-Dest", "iframe").Body.String()
+	if !strings.HasPrefix(body, `<!doctype html><html><head class="a"><script data-port="`) || !strings.Contains(body, `src="https://pc:8601/app.js"`) || !strings.Contains(body, "<p>"+local+"</p>") {
+		t.Errorf("画面: %.200s … %s", body, body[max(0, len(body)-200):])
+	}
+	if w := gated(h, "GET", "/page", "Sec-Fetch-Dest", "iframe"); w.Header().Get("Content-Security-Policy") != "frame-ancestors https://pc:*" {
+		t.Errorf("CSP: %v", w.Header())
+	}
+	// スクリプトが読む部分的なHTMLには、何も足さない
+	if w := gated(h, "GET", "/part", "Sec-Fetch-Dest", "empty"); w.Body.String() != "<p>部分</p>" {
+		t.Errorf("部分: %s", w.Body)
+	}
+	if w := gated(h, "GET", "/sw.js", "Service-Worker", "script"); w.Code != 404 {
+		t.Errorf("SWを通した: %d", w.Code)
+	}
+	if w := gated(h, "GET", sidePath+strconv.Itoa(port)+"/next?x=1", "Sec-Fetch-Dest", "iframe"); w.Header().Get("Location") != "https://pc:8601/next?x=1" {
+		t.Errorf("別のサーバーの画面: %d %v", w.Code, w.Header())
+	}
+}
+
+func TestGateAccess(t *testing.T) {
+	a := &Access{hosts: []string{"pc:1"}, gates: []int{8601}, devices: []string{"phone"}, cache: map[string]cached{}, lookup: func(_ context.Context, ip string) (*Device, error) {
+		return &Device{Name: map[string]string{"100.1": "phone"}[ip]}, nil
+	}}
+	h := a.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	for _, c := range []struct {
+		host, method string
+		header       []string
+		want         int
+	}{
+		{"pc:8601", "POST", nil, 200},
+		{"pc:8601", "POST", []string{"Origin", "https://pc:8601"}, 200},
+		{"pc:8601", "GET", []string{"Origin", "https://pc:8602", "Sec-Fetch-Site", "same-site"}, 200},
+		{"pc:8601", "GET", []string{"Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate"}, 200},
+		{"pc:8601", "POST", []string{"Origin", "https://evil.example", "Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate"}, 403}, // よそのサイトのフォーム
+		{"pc:8601", "GET", []string{"Origin", "https://evil.example", "Upgrade", "websocket"}, 403},
+		{"pc:8601", "GET", []string{"Origin", "null"}, 403},
+		{"pc:8601", "GET", []string{"Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "no-cors"}, 403},
+		{"pc:8601", "GET", []string{"X-Forwarded-For", "100.1"}, 200},
+		{"pc:8601", "GET", []string{"X-Forwarded-For", "100.2"}, 403},
+		{"pc:8601", "GET", []string{"Tailscale-Funnel-Request", "?1"}, 403},
+		{"evil:8601", "GET", nil, 421},
+		{"pc:8605", "GET", nil, 421},
+		{"pc:1", "POST", nil, 405},
+		{"pc:1", "GET", []string{"Sec-Fetch-Site", "same-site", "Sec-Fetch-Mode", "cors"}, 403}, // 開発サーバーの画面から、PCのファイルは読めない
+		{"pc:1", "GET", []string{"Sec-Fetch-Site", "same-origin", "Sec-Fetch-Mode", "cors"}, 200},
+	} {
+		r := httptest.NewRequest(c.method, "/api/home", nil)
+		r.Host = c.host
+		for i := 0; i < len(c.header); i += 2 {
+			r.Header.Set(c.header[i], c.header[i+1])
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s %s %v: %d、期待は %d", c.method, c.host, c.header, w.Code, c.want)
+		}
+	}
+}
+
+func TestLocalURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"http://localhost:5173/a?b=1#c": "/localhost:5173/a?b=1#c", "localhost:3000": "/localhost:3000", "http://127.0.0.1:8000/": "/localhost:8000/", "http://[::1]:5173": "/localhost:5173",
+		"https://pc.ts.net:8600/localhost:5173/a": "/localhost:5173/a", "https://example.com/": "", "/mado/web/app.js:300": "", "localhost": "", "localhost:99999": "",
+	} {
+		got := ""
+		if port, rest, ok := splitLocal(in); ok {
+			got = localLink(port, rest)
+		}
+		if got != want {
+			t.Errorf("%s → %q、期待は %q", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{"0100007F:1435": "127.0.0.1:5173", "00000000:0BB8": "127.0.0.1:3000", "00000000000000000000000001000000:1435": "[::1]:5173", "00000000000000000000000000000000:0BB8": "[::1]:3000", "0000000000000000FFFF00000100007F:0BB8": "127.0.0.1:3000"} {
+		if a, ok := parseAddr(in); !ok || a.String() != want {
+			t.Errorf("%s → %s、期待は %s", in, a, want)
+		}
 	}
 }

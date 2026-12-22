@@ -22,6 +22,9 @@ export function urlOf(p, line) {
   const u = own && !TAKEN.includes(own.split("/")[0]) ? "/" + encPath(own) : rest === null ? "/f" + encPath(p) : rest ? "/~/" + encPath(rest) : "/~";
   return u + (line ? ":" + line : "");
 }
+// 開発サーバーの画面は、ファイルの場所の代わりに「:5173」という鍵で表す。設定画面の「:settings」と同じく、: で始まるものはファイルではない
+export const isFile = (p) => !!p && p[0] !== ":";
+export const localOf = (s) => { const m = s.match(/^https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d+)(.*)$/); return m && `/localhost:${m[1]}${m[2]}`; };
 export function pathOf(pathname) {
   const [, raw, line] = pathname.match(/^(.*?)(?::(\d+))?$/s), all = decodeURIComponent(raw).replace(/\/+$/, "").slice(1), at = all.indexOf("/");
   const first = at < 0 ? all : all.slice(0, at), rest = at < 0 ? "" : all.slice(at);

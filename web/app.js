@@ -1,8 +1,9 @@
-import { $, $$, asset, esc, base, dirname, urlOf, pathOf, rawURL, icon, store, toast, api, getDoc, native } from "./util.js";
-import { Track, spring, reduced, tick, FAST, BASE } from "./motion.js";
+import { $, $$, asset, esc, base, dirname, urlOf, pathOf, rawURL, icon, store, toast, api, getDoc, native, isFile, localOf } from "./util.js";
+import { Track, Speed, spring, reduced, tick, FAST, BASE } from "./motion.js";
 import { badge, busy } from "./shapes.js";
-import { HOME, pref, setPref, applyPref, placeName, short, row, crumbs, hero, home, setPhone, views, flash, colorOf, dye, night, isDark } from "./views.js";
+import { HOME, pref, setPref, applyPref, placeName, short, row, crumbs, hero, home, setPhone, views, listed, flash, colorOf, dye, night, isDark } from "./views.js";
 import { SETTINGS, settings } from "./settings.js";
+import { puller, card } from "./pull.js";
 import { act, openSheet, closeSheet, sheetOpen } from "./sheet.js";
 
 const deck = $("#deck"), shade = $("#shade"), bar = $("#bar"), search = $("#search"), find = $("#find"), results = $("#results");
@@ -20,23 +21,27 @@ const savePlaces = () => { const s = top(); if (!s) return; places[at] = s.el.sc
 function routeOf(url, source = false) {
   const u = new URL(url, location.origin);
   if (u.pathname === "/settings") return { path: SETTINGS, line: 0, anchor: "", source: false };
+  const local = u.pathname.match(/^\/localhost(:\d+)(\/.*)?$/);
+  if (local) return { path: local[1], rest: (local[2] || "/") + u.search + u.hash, line: 0, anchor: "", source: false };
   const { path, line } = pathOf(u.pathname), m = u.hash.match(/^#L(\d+)/);
   if (!path) return { path, line: 0, anchor: "", source: false };
   return { path, line: m ? +m[1] : line, anchor: !m && u.hash.length > 1 ? decodeURIComponent(u.hash.slice(1)) : "", source };
 }
 
 class Screen {
-  constructor(route, { kind = "", before = null } = {}) {
-    if (route.path === SETTINGS) kind = "settings";
+  constructor(route, { kind = "", before = null, line = null, peek = false } = {}) {
+    if (route.path && !isFile(route.path)) kind = route.path === SETTINGS ? "settings" : "server";
+    this.line = line; this.peek = peek; // 前後のファイルの並びと、まだ隣から覗かせているだけか
     this.route = route; this.key = route.path; this.kind = kind; this.off = []; this.live = null; this.dead = false;
     this.el = document.createElement("section");
     this.el.className = "screen off"; this.el.tabIndex = -1; this.el.dataset.kind = kind;
-    this.el.innerHTML = `<div class="body"></div>`;
+    this.el.innerHTML = `<div class="body"></div><div class="foot"></div>`;
     this.body = this.el.firstChild;
     this.el.addEventListener("scroll", () => onScroll(this), { passive: true });
     before ? deck.insertBefore(this.el, before) : deck.append(this.el);
     if (!this.key) home.sketch(this);
     else if (kind === "settings") settings.draw(this);
+    else if (kind === "server") this.body.innerHTML = "";
     else if (kind !== "image") { this.body.innerHTML = hero(this.key) + `<div class="fill b"></div>`; const c = $(".crumbs", this.el); c.scrollLeft = c.scrollWidth; }
   }
   async load(y = 0) {
@@ -44,7 +49,7 @@ class Screen {
     try {
       if (this.kind === "settings") { this.loaded = true; this.lastY = this.el.scrollTop = y; return; }
       if (!this.key) { await home.load(this, ""); this.loaded = true; if (y) this.lastY = this.el.scrollTop = y; if (this === top() && this.live) home.resume(this); return; }
-      const d = await getDoc(this.key, this.route);
+      const d = await (this.kind === "server" ? api("/api/server?port=" + this.key.slice(1)) : getDoc(this.key, this.route));
       if (this.dead) return;
       const late = !this.el.classList.contains("off");
       this.doc = d; this.kind = d.k;
@@ -54,13 +59,15 @@ class Screen {
       this.loaded = true;
       if (late && !reduced() && d.k !== "image") for (const el of this.body.children) if (!el.matches(".hero, .fill")) el.animate([{ opacity: 0 }, { opacity: 1 }], 140);
       if (this === top()) syncBar(this);
+      if (d.k === "server") return;
+      lineUp(this);
       const { line, anchor } = this.route;
       if (line) gotoLine(this, line);
       else if (anchor) document.getElementById(anchor)?.scrollIntoView();
-      else if (y) this.el.scrollTop = y;
-      else this.resumeOffer();
+      else if (y) { this.el.scrollTop = y; if (y === END) stay(this); }
+      else if (!this.peek) this.resumeOffer();
       this.lastY = this.el.scrollTop; // 位置を戻しただけでバーを隠さない
-      if (d.k !== "dir") remember(d);
+      if (!this.peek) this.arrive();
       if (this.live) this.watch();
     } catch (e) {
       if (this.dead) return;
@@ -69,14 +76,25 @@ class Screen {
   }
   fail(e) {
     if (!this.key && this.shown) { toast("PCに接続できません"); return; }
-    const gone = e.status === 404;
+    const gone = e.status === 404 && this.kind !== "server", off = e.status === 404 && !gone;
     this.failed = !gone;
-    this.body.innerHTML = (this.key ? hero(this.key) : "") + `<div class="empty"><h1>${gone ? "見つかりません" : e.status === 403 ? "開けません" : "読み込めません"}</h1><p>${esc(e.message)}</p>
+    if (off) { const t = setTimeout(() => this.live && this.load(), 2000); this.whileLive(() => clearTimeout(t)); }
+    this.body.innerHTML = (this.key ? (isFile(this.key) ? hero(this.key) : hero("", "", "localhost" + this.key)) : "") + `<div class="empty"><h1>${off ? "サーバーが止まっています" : gone ? "見つかりません" : e.status === 403 ? "開けません" : "読み込めません"}</h1><p>${off ? "PCで動かすと、自動で開きます。" : esc(e.message)}</p>
       <button class="btn">${gone ? "上のフォルダを開く" : "もう一度読み込む"}</button></div>`;
     this.body.classList.add("in");
     $(".btn", this.el).onclick = () => (gone && this.key ? up() : this.load());
   }
-  heard() { this.stir = true; tell(); } // 枠の中のHTMLが動いた
+  // 開いた後にすること。隣から覗かせているうちは、履歴に残さない
+  arrive() { if (this.doc && this.doc.k !== "dir") remember(this.doc); }
+  // 枠の中のHTMLが動いた。最後まで読んだら、次のファイルを出す
+  heard(end = false) {
+    this.stir = true; tell();
+    if (end === !!this.ended) return;
+    this.ended = end; const e = end && near(this, 1);
+    if (e) this.offer(`次は ${base(e[0])}`, () => turn(1, "Y"), 6000);
+  }
+  touch({ k, x, y, edge }) { if (this !== top() || moving) return; k === "start" ? pull.start(this, x, y, edge) : k === "move" ? pull.move(x, y, edge) : pull.end(k === "end"); }
+  renamed() { if (this !== top()) return; history.replaceState(history.state, "", "/localhost" + this.key + this.where); if (!moving) setBar(this, 0); }
   // 枠の中のHTMLが、自分の中で先へ進んでいるか
   get inner() { return this.deep > 0 && history.length > this.deep; }
   whileLive(f) { this.live ? this.live.push(f) : f(); }
@@ -101,6 +119,7 @@ class Screen {
   }
   // 開いているファイルの更新を受け取る
   watch() {
+    if (!isFile(this.key)) return;
     this.unwatch?.();
     let es, v = this.doc.v;
     const got = async ({ data }) => {
@@ -140,6 +159,13 @@ function keepPlace(s) {
   delete all[s.key];
   if (p > 0.02 && p < 0.97) all[s.key] = +p.toFixed(4);
   store.set("place", Object.fromEntries(Object.entries(all).slice(-80)));
+}
+const END = 1e9; // いちばん下まで
+// 文字や図が届くと文書は伸びる。落ち着くまでの間、触れられない限り、いちばん下に居続ける
+function stay(s) {
+  const until = performance.now() + 700; let held = false;
+  s.el.addEventListener("pointerdown", () => (held = true), { once: true, passive: true });
+  (function go() { if (held || s.dead || performance.now() > until) return; s.el.scrollTop = END; s.lastY = s.el.scrollTop; requestAnimationFrame(go); })();
 }
 function gotoLine(s, n) {
   const l = $(`.l[data-n="${n}"]`, s.el); if (!l) return;
@@ -181,9 +207,18 @@ const slideParts = (under, over) => [
   [under, (x) => ({ transform: `translateX(${-24 * x}%)`, opacity: 1 - 0.45 * x })],
   [over, (x) => ({ transform: `translateX(${(1 - x) * 100}%)` })],
 ];
+// 隣のファイルへ移る動き。引いたときは縦、下のバーを払ったときは横に、紙を送るように続けて動く
+const turnParts = (under, over, axis, dir) => {
+  const size = (axis === "Y" ? deck.clientHeight : innerWidth) + 16;
+  return [[under, (x) => ({ transform: `translate${axis}(${-dir * x * size}px)` })], [over, (x) => ({ transform: `translate${axis}(${dir * (1 - x) * size}px)` })]];
+};
 function settle() { if (moving) { const m = moving; m.track.set(m.goal); m.finish(m.goal); } }
-function pair(under, over, { door, list = under.el, x = 0, done } = {}) {
+function pair(under, over, { door, list = under.el, x = 0, side, done } = {}) {
   settle(); scrub.hide();
+  if (x === 1 && door === undefined && list === under.el && under.kind !== "image" && over.kind !== "image" && (!under.key || under.kind === "dir")) { // 続けて何枚か読んだ後は、戻る先の行が画面の外にある
+    door = doorOf(list, over.key) || undefined;
+    if (door) { under.el.classList.remove("off"); if (!seen(door.getBoundingClientRect())) door.scrollIntoView({ block: "center" }); }
+  }
   under.el.classList.remove("off"); over.el.classList.remove("off");
   let type, parts, tile;
   if (over.kind === "image" && list === under.el) {
@@ -191,7 +226,8 @@ function pair(under, over, { door, list = under.el, x = 0, done } = {}) {
     if (tile && over.key !== tile.dataset.p) tile = null;
     if (tile && x && !seen(tile.getBoundingClientRect())) tile.scrollIntoView({ block: "center" });
   }
-  if (reduced() || (over.kind === "image" && !over.photo)) { type = "fade"; parts = [[over.el, (v) => ({ opacity: v })]]; if (list !== under.el) { search.close(); list = under.el; } }
+  if (side && !reduced()) { type = "turn"; parts = turnParts(under.el, over.el, ...side); }
+  else if (reduced() || (over.kind === "image" && !over.photo)) { type = "fade"; parts = [[over.el, (v) => ({ opacity: v })]]; if (list !== under.el) { search.close(); list = under.el; } }
   else if (over.kind === "image") { type = "photo"; parts = over.photo.parts(tile); }
   else if (under.kind === "image" || over.kind === "settings") { type = "slide"; parts = slideParts(under.el, over.el); }
   else if (list !== under.el || !under.key || under.kind === "dir") { type = "split"; door ??= doorOf(list, over.key); parts = splitParts(list, door, over.el); }
@@ -230,12 +266,13 @@ export async function open(url, { door, list, kind = "", source = false } = {}) 
     return;
   }
   settle(); closeFind();
+  const line = door?.matches(".row, .big:not(.page)") ? lineOf(door.closest("#results") || prev.el) : null;
   prev.pause(); savePlaces();
   for (const s of stack.splice(at + 1)) s?.kill();
-  const s = new Screen(route, { kind });
+  const s = new Screen(route, { kind, line });
   stack[++at] = s; delete places[at];
   if (stack[at - KEEP]) { stack[at - KEEP].kill(); stack[at - KEEP] = null; }
-  history.pushState({ i: at, source }, "", url);
+  history.pushState({ i: at, source, line }, "", url);
   s.resume(); setBar(s, 1);
   if (kind === "image") { const m = await import(asset("gallery.js")); if (s.dead) return; m.mount(s, { p: route.path }, door && $("img", door)); s.follow(); }
   const slow = setTimeout(() => busy(true), 300);
@@ -243,7 +280,9 @@ export async function open(url, { door, list, kind = "", source = false } = {}) 
   await Promise.race([ready, wait(60)]); // 届いていれば中身ごと開く。まだなら枠だけで開き始める
   if (top() !== s) return;
   await pair(prev, s, { door, list, done: () => list && search.close() }).go(1, DOOR);
-  if (top() === s) s.el.focus({ preventScroll: true });
+  if (top() !== s) return;
+  if (s.kind === "server") setBar(s, 0); // 開く間に届いた題名を出す
+  s.el.focus({ preventScroll: true });
 }
 
 // 深い画面から i 番目へ戻る
@@ -254,7 +293,7 @@ async function backTo(i) {
   }
   settle(); at = i;
   let s = stack[i], ready;
-  if (!s) { s = stack[i] = new Screen(routeOf(location.href, history.state?.source), { before: leaving.el }); ready = s.load(places[i]); }
+  if (!s) { s = stack[i] = new Screen(routeOf(location.href, history.state?.source), { before: leaving.el, line: history.state?.line }); ready = s.load(places[i]); }
   leave(leaving, i);
   if (ready) await Promise.race([ready, wait(120)]);
   if (top() !== s) return leaving.kill();
@@ -281,7 +320,7 @@ addEventListener("popstate", (e) => {
   if (i < at) backTo(i);
   else if (i > at) { // 進む
     settle(); savePlaces(); const prev = top(); prev.pause(); at = i;
-    const s = (stack[i] = new Screen(routeOf(location.href, e.state.source))); s.resume(); setBar(s, 1);
+    const s = (stack[i] = new Screen(routeOf(location.href, e.state.source), { line: e.state.line })); s.resume(); setBar(s, 1);
     Promise.race([s.load(places[i]), wait(120)]).then(() => top() === s && pair(prev, s).go(1, DOOR));
   }
 });
@@ -295,7 +334,7 @@ function jump(i) {
 async function up(to) {
   const s = top(); if (!s.key) return;
   if (s.kind === "settings" && at > 0) return history.back();
-  const parent = typeof to === "string" ? to : s.kind === "settings" || s.key === HOME || placeName(s.key) || s.key === "/tmp" ? "" : dirname(s.key);
+  const parent = typeof to === "string" ? to : !isFile(s.key) || s.key === HOME || placeName(s.key) || s.key === "/tmp" ? "" : dirname(s.key);
   for (let i = at - 1; i >= 0; i--) if (stack[i]?.key === parent) return jump(i);
   settle(); closeFind();
   const p = new Screen(routeOf(parent ? urlOf(parent) : "/"), { before: s.el });
@@ -320,11 +359,106 @@ export function behind(on) {
 }
 export const goBack = () => (at > 0 ? history.back() : up());
 
+// ---- 前後のファイル。開いた一覧に並んでいた順に移る。リンクから直接開いたときは、同じフォルダの順 ----
+const READ = new Set(["md", "html", "code", "text", "table", "pdf", "video", "audio"]);
+const lineOf = (el) => { const m = new Map(); for (const a of $$(".big:not(.page), .row", el)) if (READ.has(a.dataset.k)) m.set(a.dataset.p, a.dataset.k); return [...m]; };
+function near(s, dir) {
+  if (!s.line || s.inner) return; // 枠の中で先へ進んでいるときは、「戻る」の行き先がずれるので移らない
+  const i = s.line.findIndex(([p]) => p === s.key);
+  return i < 0 ? undefined : s.line[i + dir];
+}
+const cardOf = (s, dir) => { const e = near(s, dir); return e && card(e, dir, `${s.line.findIndex(([p]) => p === e[0]) + 1} / ${s.line.length}`, dirname(e[0]) === dirname(s.key) ? "" : short(dirname(e[0]))); };
+// 文書の終わりに、次のファイルの札を置く。中身も先に取り寄せる
+async function lineUp(s) {
+  if (!READ.has(s.kind)) return;
+  if (!s.line) {
+    const d = await getDoc(dirname(s.key)).catch(() => null); if (!d || s.dead) return;
+    s.line = listed(d).filter((e) => READ.has(e.k)).map((e) => [e.p, e.k]);
+  }
+  const e = near(s, 1), foot = $(".foot", s.el), on = !!e && s.kind !== "html";
+  s.el.classList.toggle("led", on);
+  foot.innerHTML = on ? `<a class="next" href="${esc(urlOf(e[0]))}" data-p="${esc(e[0])}" data-k="${e[1]}">${cardOf(s, 1)}</a>` : "";
+  if (e) setTimeout(() => s.dead || getDoc(e[0]).catch(() => {}), 400);
+}
+const beside = (s, e) => new Screen({ path: e[0], line: 0, anchor: "", source: false }, { line: s.line, peek: true });
+// 履歴は増やさない。何枚読み進めても、「戻る」1回で一覧へ帰る
+function take(s, n, dir) {
+  s.pause(); closeFind(); closeChip();
+  stack[at] = n; delete places[at]; n.peek = false;
+  history.replaceState({ i: at, line: n.line }, "", urlOf(n.key));
+  n.resume(); setBar(n, dir); n.arrive();
+}
+let turning = false;
+async function turn(dir, axis = "X", shift = 0, v = 0) {
+  const s = top(), e = near(s, dir); if (!e || turning) return;
+  settle(); turning = true;
+  const n = beside(s, e);
+  await Promise.race([n.load(axis === "Y" && dir < 0 ? END : 0), wait(60)]);
+  turning = false;
+  if (top() !== s) return n.kill();
+  const size = deck.clientHeight + 16, m = pair(s, n, { side: [axis, dir], x: shift / size, done: () => { s.kill(); if (n.loaded && !n.el.scrollTop) n.resumeOffer(); } });
+  take(s, n, dir); tick();
+  await m.go(1, { stiff: 260, damp: 1, v: v / size });
+  if (top() === n) n.el.focus({ preventScroll: true });
+}
+const pull = puller({ near: cardOf, go: (dir, shift, v) => turn(dir, "Y", shift, v) });
+{
+  const edge = (s) => { const room = s.el.scrollHeight - s.el.clientHeight, y = s.el.scrollTop; return room < 2 ? 2 : y > room - 2 ? 1 : y < 1 ? -1 : 0; };
+  let s = null;
+  deck.addEventListener("touchstart", (e) => {
+    if (s) { pull.end(false); s = null; }
+    const t = e.touches[0], now = top();
+    if (e.touches.length > 1 || moving || turning || !READ.has(now.kind) || now.kind === "html" || visualViewport?.scale > 1.05 || e.target.closest("video, audio, input")) return;
+    s = now; pull.start(s, t.screenX, t.screenY, edge(s));
+  }, { passive: true });
+  deck.addEventListener("touchmove", (e) => { if (s) pull.move(e.touches[0].screenX, e.touches[0].screenY, edge(s)); }, { passive: true });
+  for (const n of ["touchend", "touchcancel"]) deck.addEventListener(n, () => { if (s) pull.end(n === "touchend"); s = null; });
+}
+// 下のバーを横に払うと、読んでいる途中でも隣のファイルへ移る。画像では隣の画像へ移る
+{
+  const pod = $(".pod"); let g = null, used = false;
+  pod.addEventListener("pointerdown", (e) => { used = false; const s = top(); g = e.isPrimary && !moving && !turning ? { s, x: e.clientX, y: e.clientY, on: false, dir: 0, speed: new Speed() } : null; });
+  pod.addEventListener("pointermove", (e) => {
+    if (!g) return;
+    const dx = e.clientX - g.x; g.speed.add(e.clientX);
+    if (!g.on) {
+      if (Math.abs(dx) < 10) return;
+      if (Math.abs(e.clientY - g.y) > Math.abs(dx) || !(g.s.kind === "image" || near(g.s, 1) || near(g.s, -1))) { g = null; return; }
+      g.on = used = true; pod.setPointerCapture(e.pointerId); if (g.s.photo) g.s.photo.hold();
+    }
+    if (g.s.photo) return g.s.photo.slide(dx);
+    const dir = dx < 0 ? 1 : -1;
+    if (dir !== g.dir) {
+      if (g.m) { moving = null; g.m.track.stop(); g.m.end(); g.m = null; }
+      g.dir = dir; const next = near(g.s, dir);
+      if (next) {
+        const s = g.s, n = beside(s, next); n.load();
+        g.n = n; g.m = pair(s, n, { side: ["X", dir], done: (goal) => (goal ? s : n).kill() });
+        g.m.end = () => { g.m.track.clear("transform"); delete s.el.dataset.role; s.el.classList.remove("off"); n.kill(); };
+      }
+    }
+    // 端では、少しだけ動いて行き止まりを伝える
+    if (g.m) g.m.track.set(Math.min(1, Math.abs(dx) / innerWidth)); else pod.style.transform = `translateX(${dx * 0.12}px)`;
+  });
+  const up = (e) => {
+    if (!g?.on) { g = null; return; }
+    const { s, n, m, dir } = g, vx = g.speed.get(), ok = e.type === "pointerup"; g = null;
+    if (s.photo) return s.photo.drop(vx);
+    if (pod.style.transform) { pod.animate([{ transform: pod.style.transform }, { transform: "none" }], spring(FAST.stiff, FAST.damp)).finished.then((a) => a.cancel(), () => {}); pod.style.transform = ""; }
+    if (!m) return;
+    const x = m.track.value, v = (-dir * vx) / innerWidth;
+    if (ok && (v > 0.8 || (x > 0.3 && v > -0.3))) { take(s, n, dir); tick(); m.go(1, { stiff: 300, damp: 1, v }).then(() => top() === n && n.loaded && n.resumeOffer()); } else m.go(0, { stiff: 420, damp: 1, v });
+  };
+  pod.addEventListener("pointerup", up); pod.addEventListener("pointercancel", up);
+  pod.addEventListener("click", (e) => { if (used) { e.stopPropagation(); e.preventDefault(); used = false; } }, true);
+}
+
 // ---- 下のバー ----
+const nameOf = (s) => (s.kind === "settings" ? "設定" : s.kind === "server" ? s.title || "localhost" + s.key : s.key ? base(s.key) : "");
 let shownName = null;
 function setBar(s, dir) {
   tell();
-  const path = s.key, name = s.kind === "settings" ? "設定" : path ? base(path) : "", dot = name.lastIndexOf(".");
+  const path = s.key, name = nameOf(s), dot = isFile(path) ? name.lastIndexOf(".") : -1;
   bar.classList.remove("away");
   $("#b-up").classList.toggle("none", !path);
   const more = $("#b-more"), ic = path ? "dots" : "gear"; more.classList.toggle("none", s.kind === "settings");
@@ -348,7 +482,7 @@ function setBar(s, dir) {
 }
 // その画面でいちばん使う操作。右下の大きなボタンに置く
 const FABS = { toc: ["toc", "目次"], find: ["search", "この中を検索"], paste: ["paste", "コピーしたパスを開く"], full: ["open", "全画面で開く"], tail: ["end", "末尾へ移動"] };
-const fabOf = (s) => (!s.key ? "paste" : s.stream ? "tail" : s.doc?.toc?.length > 1 ? "toc" : s.kind === "html" ? (s.doc && !s.doc.view ? "" : "full") : ["md", "code", "text", "table"].includes(s.kind) ? "find" : "");
+const fabOf = (s) => (!s.key ? "paste" : s.stream ? "tail" : s.doc?.toc?.length > 1 ? "toc" : s.kind === "server" ? (s.doc ? "full" : "") : s.kind === "html" ? (s.doc && !s.doc.view ? "" : "full") : ["md", "code", "text", "table"].includes(s.kind) ? "find" : "");
 const fab = $("#b-fab");
 function syncBar(s) {
   const k = fabOf(s); if (k === (fab.dataset.act || "")) return;
@@ -444,7 +578,7 @@ function putResults(html, enter) {
 }
 // 何も入力していないときは、次に開きそうなものを並べる
 async function suggest(n) {
-  const s = top(), here = s.key && s.kind !== "dir" && s.kind !== "settings" ? s.key : "";
+  const s = top(), here = isFile(s.key) && s.kind !== "dir" ? s.key : "";
   const seen = seenFiles().filter((e) => e.p !== here).slice(0, 12);
   const past = seen.length ? group("最近開いたファイル", seen.map((e) => row(e, { where: true }))) : "";
   const d = here ? await Promise.race([getDoc(dirname(here)).catch(() => null), wait(400)]) : null;
@@ -459,7 +593,8 @@ async function runSearch() {
   let r;
   try { r = await api(`/api/search?q=${encodeURIComponent(text)}`); } catch (e) { if (n === searchSeq) putResults(`<div class="empty b"><p>${esc(e.message)}</p></div>`); return; }
   if (n !== searchSeq) return;
-  exact = r.exact ? urlOf(r.exact.p, r.line) : null;
+  exact = r.exact ? urlOf(r.exact.p, r.line) : r.server || null;
+  if (r.server) return putResults(group("PCで動いているサーバー", [`<a class="row b" href="${esc(r.server)}" data-p="${r.server.match(/:\d+/)[0]}" data-k="server">${badge("server")}<span><b>${esc(r.server.slice(1))}</b><small>この画面で開く</small></span></a>`]));
   const terms = text.toLowerCase().split(/[\s/]+/).filter(Boolean);
   putResults((r.exact ? group("このパスのファイル", [row(r.exact, { where: true }).replace(/href="[^"]*"/, `href="${esc(exact)}"`)]) : "") +
     (r.hits.length ? group(r.hits.length === 60 ? "上位60件" : r.hits.length + "件", r.hits.map((e) => row(e, { where: true, terms }))) :
@@ -475,14 +610,14 @@ async function openPasted() {
 async function openText(text) {
   const r = await api(`/api/search?q=${encodeURIComponent(text)}`).catch((e) => (toast(e.message), null));
   if (!r) return;
-  if (r.exact) { await closeSearch(); open(urlOf(r.exact.p, r.line)); } else openSearch(text);
+  if (r.server || r.exact) { await closeSearch(); open(r.server || urlOf(r.exact.p, r.line)); } else openSearch(text);
 }
 let typing;
 $("#q").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(runSearch, 60); });
 $("#search form").addEventListener("submit", async (e) => {
   e.preventDefault(); clearTimeout(typing); await runSearch();
   const el = $(".row", results), url = exact || el?.getAttribute("href");
-  if (url && $("#q").value.trim()) enterFrom(el, url);
+  if (url && el && $("#q").value.trim()) enterFrom(el, url);
 });
 // 検索結果も一覧と同じように割れて開く
 function enterFrom(el, url) {
@@ -494,6 +629,7 @@ function enterFrom(el, url) {
 
 // ---- メニュー ----
 function openMenu(entry) {
+  if (!entry && top().kind === "server") return serverMenu(top());
   const s = top(), other = entry && entry.p !== s.key, p = entry ? entry.p : s.key;
   const d = other ? { k: entry.k } : s.doc || { k: s.kind };
   const zoom = `<div class="zoom">${icon("size")}<span>文字の大きさ</span><button data-act="zoom-" aria-label="小さく">−</button><em id="zv">${Math.round(pref.zoom * 100)}%</em><button data-act="zoom+" aria-label="大きく">+</button></div>`;
@@ -502,6 +638,7 @@ function openMenu(entry) {
   const isDir = d.k === "dir", text = !other && ["md", "code", "text", "table"].includes(d.k);
   const pinned = store.get("pins", []).includes(p + (isDir ? "/" : ""));
   let h = "";
+  if (!other) for (const [d, id, name] of [[1, "next", "次のファイル"], [-1, "prev", "前のファイル"]]) { const e = near(s, d); if (e) h += act(id, id, name, esc(base(e[0]))); }
   if (!other && isDir) h += act("sort", "sort", "並び順", pref.sort === "new" ? "新しい順" : "名前順") + act("grid", "grid", "画像の並べ方", s.grid ? "タイル" : "リスト") + act("dots", "eye", "隠しファイル", pref.dots ? "表示" : "非表示");
   if (!other && !isDir) {
     if (text) h += act("find", "search", "この中を検索");
@@ -516,6 +653,12 @@ function openMenu(entry) {
   // フォルダの道筋もここに置き、画面の上まで指を伸ばさなくても移れるようにする
   openSheet(placeName(p) || base(p), crumbs(p) + `<div class="quick">${quick}</div>` + rows(h + (text ? zoom : "")), badge(d.k)); const c = $("#sheet .crumbs"); c.scrollLeft = c.scrollWidth;
 }
+function serverMenu(s) {
+  target = { p: "", k: "server" };
+  const d = s.doc, quick = act("copylocal", "copy", "コピー") + act("sharelocal", "share", "共有") + act("reload", "reload", "再読み込み");
+  openSheet(nameOf(s), `<div class="quick">${quick}</div><div class="group"><div class="act plain">${icon("server")}<span>localhost${s.key}${esc(s.where || "")}</span></div>` +
+    (d ? act("full", "open", "全画面で開く") + `<a class="act" href="${esc(urlOf(d.dir))}" data-p="${esc(d.dir)}" data-k="dir">${icon("dir")}<span>入っているフォルダを開く</span><em>${esc(base(d.dir))}</em></a>` : "") + "</div>", badge("server"));
+}
 let target = { p: "", k: "" };
 const redraw = () => { const s = top(); views.dir(s, s.doc); };
 const actions = {
@@ -527,10 +670,13 @@ const actions = {
   toc: openToc,
   source: () => (top().route.source ? history.back() : open(urlOf(top().key), { source: true })),
   tail: () => top().stream.tail(),
-  full: () => window.open(top().doc.view, "_blank", "noopener"),
+  full: () => { const s = top(); window.open(s.kind === "server" ? s.doc.at + s.where : s.doc.view, "_blank", "noopener"); },
+  next: () => turn(1), prev: () => turn(-1),
+  reload: () => { const s = top(); s.frame ? (s.frame.src = s.doc.at + s.where) : s.load(); },
+  copylocal: () => copy("http://localhost" + top().key + (top().where || "")), sharelocal: () => shareURL(location.href, nameOf(top())),
   folder: () => open(urlOf(dirname(target.p))),
   copy: () => copy(target.p),
-  share: () => { const url = location.origin + urlOf(target.p); if (native) native.send("share", url); else navigator.share ? navigator.share({ title: base(target.p), url }).catch(() => {}) : copy(url); },
+  share: () => shareURL(location.origin + urlOf(target.p), base(target.p)),
   pin: () => {
     const id = target.p + (target.k === "dir" ? "/" : ""), pins = store.get("pins", []), on = !pins.includes(id);
     store.set("pins", on ? [...pins, id] : pins.filter((x) => x !== id)); tick("firm"); toast(on ? "ホームに固定しました" : "ホームから外しました");
@@ -538,6 +684,7 @@ const actions = {
   },
   "zoom+": () => zoomBy(0.1), "zoom-": () => zoomBy(-0.1),
 };
+const shareURL = (url, title) => { if (native) native.send("share", url); else navigator.share ? navigator.share({ title, url }).catch(() => {}) : copy(url); };
 const zoomBy = (n) => { setPref("zoom", Math.min(2, Math.max(0.7, Math.round((pref.zoom + n) * 10) / 10))); $("#zv").textContent = Math.round(pref.zoom * 100) + "%"; tick(); };
 async function copy(text, el) {
   try { native ? native.send("copy", text) : await navigator.clipboard.writeText(text); } catch { return toast("コピーできませんでした"); }
@@ -595,13 +742,14 @@ document.addEventListener("click", (e) => {
   if (el.matches("a[data-p]") && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();
     const url = el.getAttribute("href"), p = el.dataset.p;
+    if (el.matches(".next")) return turn(1, "Y");
     if (el.closest("#sheet")) { closeSheet(); if (p !== top().key) target.p === top().key ? up(p) : open(url); return; }
     if (search.contains(el)) return enterFrom(el, url);
     if (el.closest(".crumbs")) { // 通ってきたフォルダなら、そこまで閉じる
       if (p === top().key) return;
       return up(p);
     }
-    const inList = el.closest(".list, .places, .tiles, .lead, .pic");
+    const inList = el.closest(".list, .places, .tiles, .lead, .pic, .tips");
     open(url, { door: inList ? el : null, kind: el.dataset.k === "image" ? "image" : "" });
   } else if (el.matches(".footnote-ref")) { // 脚注は、読んでいる場所を離れずに下から見せる
     e.preventDefault(); const li = document.getElementById(decodeURIComponent(el.getAttribute("href").slice(1))); if (!li) return;
@@ -626,7 +774,7 @@ document.addEventListener("click", (e) => {
 });
 // 長押しで、その項目のメニューを出す
 document.addEventListener("contextmenu", (e) => {
-  const el = e.target.closest?.("a[data-p]"); if (!el || el.closest(".crumbs, #sheet") || e.shiftKey) return;
+  const el = e.target.closest?.("a[data-p]"); if (!el || !isFile(el.dataset.p) || el.closest(".crumbs, #sheet") || e.shiftKey) return;
   e.preventDefault(); tick("firm");
   if (search.open) search.close();
   openMenu({ p: el.dataset.p, k: el.dataset.k || "" });
@@ -652,7 +800,7 @@ addEventListener("keydown", (e) => {
 // 指が触れた時点で読み始め、離したときには届いているようにする
 document.addEventListener("pointerdown", (e) => {
   const a = e.target.closest?.("a[data-p]");
-  if (a && a.dataset.k !== "image") getDoc(a.dataset.p).catch(() => {});
+  if (a && a.dataset.k !== "image" && isFile(a.dataset.p)) getDoc(a.dataset.p).catch(() => {});
 }, { passive: true });
 addEventListener("pagehide", savePlaces);
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && savePlaces());
@@ -728,7 +876,7 @@ navigator.serviceWorker?.register("/sw.js").catch(() => {});
   at = history.state?.i ?? 0;
   history.replaceState({ ...history.state, i: at }, "");
   history.scrollRestoration = "manual";
-  const s = (stack[at] = new Screen(routeOf(location.href, history.state.source)));
+  const s = (stack[at] = new Screen(routeOf(location.href, history.state.source), { line: history.state.line }));
   s.el.classList.remove("off"); s.resume(); setBar(s, 0);
   s.load(places[at]);
   if (shared) openText(shared);

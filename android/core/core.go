@@ -1,6 +1,6 @@
 // Package core は、スマホのTailscaleがオフでもPCに届くよう、アプリの中だけでTailscaleにつなぐ。
 //
-// 画面(WebView)からは、この端末の中だけで待ち受けるプロキシーとして見える。通すのはPCのmado宛てだけで、
+// 画面(WebView)からは、この端末の中だけで待ち受けるプロキシーとして見える。通すのは、madoの動くPC宛てだけで、
 // 暗号化はWebViewとPCの間で行うため、ここを流れる中身は読めない。
 package core
 
@@ -46,7 +46,7 @@ const (
 type Node struct {
 	srv    *tsnet.Server
 	ln     net.Listener
-	target string
+	target string // PCの名前。ポートは問わない。開発サーバーは、madoと別のポートで開く
 	token  string
 	host   Host
 	ctx    context.Context
@@ -81,7 +81,11 @@ func Start(dir, name, target, control string, host Host) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &Node{ln: ln, target: target, token: base64.RawURLEncoding.EncodeToString(secret), host: host, ready: make(chan struct{})}
+	pc, _, err := net.SplitHostPort(target)
+	if err != nil {
+		return nil, err
+	}
+	n := &Node{ln: ln, target: pc, token: base64.RawURLEncoding.EncodeToString(secret), host: host, ready: make(chan struct{})}
 	n.ctx, n.stop = context.WithCancel(context.Background())
 	n.srv = &tsnet.Server{Dir: dir, Hostname: name, ControlURL: control, Logf: func(string, ...any) {}, UserLogf: func(string, ...any) {}}
 	go n.serve()
@@ -191,7 +195,7 @@ func (n *Node) allowed(r *http.Request) bool {
 
 func (n *Node) handle(c net.Conn) {
 	defer c.Close()
-	br := bufio.NewReader(c)
+	br, to := bufio.NewReader(c), ""
 	for {
 		c.SetReadDeadline(time.Now().Add(time.Minute))
 		r, err := http.ReadRequest(br)
@@ -203,14 +207,15 @@ func (n *Node) handle(c net.Conn) {
 			io.WriteString(c, "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"mado\"\r\nContent-Length: 0\r\n\r\n")
 			continue
 		}
-		if r.Method != http.MethodConnect || r.Host != n.target {
+		if pc, _, err := net.SplitHostPort(r.Host); err != nil || r.Method != http.MethodConnect || pc != n.target {
 			io.WriteString(c, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 			return
 		}
+		to = r.Host
 		break
 	}
 	c.SetReadDeadline(time.Time{})
-	up, err := n.dial()
+	up, err := n.dial(to)
 	if err != nil {
 		log.Printf("mado: PCへ届きません: %v", err)
 		io.WriteString(c, "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
@@ -237,7 +242,7 @@ func (n *Node) handle(c net.Conn) {
 }
 
 // dial は、つながる途中なら待ってからPCへ接続する。
-func (n *Node) dial() (net.Conn, error) {
+func (n *Node) dial(to string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(n.ctx, dialWait)
 	defer cancel()
 	select {
@@ -245,7 +250,7 @@ func (n *Node) dial() (net.Conn, error) {
 	case <-ctx.Done():
 		return nil, errors.New("Tailscaleへの接続が終わりません")
 	}
-	return n.srv.Dial(ctx, "tcp", n.target)
+	return n.srv.Dial(ctx, "tcp", to)
 }
 
 // ---- 通信の口の一覧 ----

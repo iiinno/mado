@@ -14,12 +14,13 @@ import (
 //	/mado/web/app.js:300   プロジェクトのフォルダの中(projects からの相対パス)
 //	/~/ドキュメント/a.md    ホームの中
 //	/f/tmp/a.log           それ以外(絶対パス)
+//	/localhost:5173/about  このPCで動いている開発サーバー。ファイルではないので localLink が作る
 type Names struct{ home, projects string }
 
 // サーバーが自分で使う名前。同じ名前のプロジェクトは /~/ の形で表す。
 var (
 	served = []string{"a", "v", "api", "raw", "view", "thumb", "sw.js", "manifest.webmanifest", "mado.apk", "favicon.ico"}
-	taken  = append([]string{"f", "share", "settings", "~"}, served...)
+	taken  = append([]string{"f", "share", "settings", "localhost", "~"}, served...)
 )
 
 func under(dir, p string) (string, bool) {

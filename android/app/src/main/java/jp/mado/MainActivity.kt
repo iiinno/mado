@@ -28,6 +28,7 @@ import android.view.WindowInsetsController
 import android.webkit.HttpAuthHandler
 import android.webkit.MimeTypeMap
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -49,6 +50,7 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 private const val ORIGIN = BuildConfig.ORIGIN
+private const val PICK = 1
 
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
@@ -64,6 +66,11 @@ class MainActivity : Activity() {
     private var drawn = false
     private var asked = "" // すでに開いたログインページ
     private var insets = 0 to 0
+    private val servers = mutableSetOf<String>() // 開いたことのある開発サーバーのURL
+    private var picking: ValueCallback<Array<Uri>>? = null // 開いているページが待っているファイル
+
+    // PCのmadoが出しているURLか
+    private fun ours(url: String) = url.startsWith("$ORIGIN/") || servers.any { url == it || url.startsWith("$it/") }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -197,13 +204,15 @@ class MainActivity : Activity() {
                     "settings" -> settings()
                     "theme" -> theme(data)
                     "links" -> linkSettings()
+                    "own" -> if (Uri.parse(data).host == Uri.parse(ORIGIN).host) servers += data
                 }
             }
     }
 
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (!request.isForMainFrame || request.url.toString().startsWith("$ORIGIN/")) return false
+            val url = request.url.toString()
+            if (!request.isForMainFrame || url.startsWith("$ORIGIN/") || view === popup && ours(url)) return false
             outside(request.url)
             return true
         }
@@ -241,7 +250,7 @@ class MainActivity : Activity() {
         }
         // madoの中のHTMLは重ねて開き、外のサイトはブラウザに任せる
         private fun route(v: WebView, url: Uri): Boolean {
-            if (url.toString().startsWith("$ORIGIN/view/")) {
+            if (url.toString().let { it.startsWith("$ORIGIN/view/") || !it.startsWith("$ORIGIN/") && ours(it) }) {
                 if (v !== popup) {
                     closePopup(); popup = v
                     v.webViewClient = Client(); v.webChromeClient = Chrome(); v.prepare()
@@ -255,6 +264,11 @@ class MainActivity : Activity() {
             if (url.scheme != "about") { outside(url); if (v !== popup) v.post { v.destroy() } }
             return true
         }
+        override fun onShowFileChooser(view: WebView, done: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            picking?.onReceiveValue(null); picking = done
+            val ask = params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+            return runCatching { @Suppress("DEPRECATION") startActivityForResult(ask, PICK) }.onFailure { picking = null; say("ファイルを選ぶアプリがありません") }.isSuccess
+        }
         override fun onShowCustomView(view: View, done: CustomViewCallback) {
             full = view; fullDone = done
             root.addView(view)
@@ -266,6 +280,13 @@ class MainActivity : Activity() {
             window.insetsController?.show(WindowInsets.Type.systemBars())
             syncBack()
         }
+    }
+
+    @Deprecated("ComponentActivityを使わないので、結果はここで受け取る")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        if (request != PICK) return
+        val many = data?.clipData?.let { c -> Array(c.itemCount) { c.getItemAt(it).uri } }
+        picking?.onReceiveValue(if (result != RESULT_OK) null else many ?: data?.data?.let { arrayOf(it) }); picking = null
     }
 
     private fun closePopup() { val p = popup ?: return; popup = null; syncBack(); p.animate().alpha(0f).setDuration(140).withEndAction { root.removeView(p); p.destroy() } }
@@ -355,7 +376,7 @@ class MainActivity : Activity() {
 
     // ---- 端末に保存 ----
     private fun save(url: String) {
-        if (!url.startsWith("$ORIGIN/")) return outside(Uri.parse(url))
+        if (!ours(url)) return outside(Uri.parse(url))
         val name = Uri.parse(url).lastPathSegment ?: "file"
         val update = url == "$ORIGIN/mado.apk"
         say(if (update) "新しいバージョンをダウンロードしています" else "保存しています: $name")

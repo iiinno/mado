@@ -93,6 +93,10 @@ export function mount(s, d, thumb) {
   let hole = null; // 一覧側の元の絵。大きく見せている間は隠す
   const lift = (tile) => { if (hole) hole.style.visibility = ""; hole = (tile && $("img", tile)) || null; if (hole) hole.style.visibility = "hidden"; };
   s.photo = {
+    // 下のバーを横に払ったとき
+    hold() { lane.set(lane.value); },
+    slide(dx) { let x = at - dx / (W * 0.7); const last = list.length - 1; if (x < 0) x *= 0.3; if (x > last) x = last + (x - last) * 0.3; lane.set(x); },
+    drop(vx) { const off = lane.value - at; step(Math.abs(vx) > 350 ? (vx < 0 ? 1 : -1) : Math.round(off * 1.6), -vx / W); },
     parts(tile) {
       hold();
       const b = cur(), end = { ...st }, img = tile && $("img", tile), t = img?.getBoundingClientRect();

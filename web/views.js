@@ -1,4 +1,4 @@
-import { $, $$, asset, esc, base, dirname, urlOf, rawURL, thumbURL, icon, byName, store, ago, bytes, toast, api, getDoc, native } from "./util.js";
+import { $, $$, asset, esc, base, dirname, urlOf, rawURL, thumbURL, icon, byName, store, ago, bytes, toast, api, getDoc, native, localOf } from "./util.js";
 import { flip, spring, reduced } from "./motion.js";
 import { badge } from "./shapes.js";
 
@@ -53,6 +53,13 @@ function tip(d) {
   return phone.links ? "" : card("links", "link", "リンクをこのアプリで開く", "次の画面で「リンクを追加」を押し、PCの名前にチェックを入れます。", `<button class="btn" data-act="links">設定を開く</button>`);
 }
 
+// 動いている開発サーバー。押すと、その画面がそのまま開く
+// サーバーが1つなら大きな札、いくつも動いていれば行にまとめ、最近のファイルを画面の下へ追いやらない
+const live = (list = []) => (list.length ? `<div class="lives">` + list.map((e) => {
+  const name = esc(base(e.dir)), at = `localhost:${e.port}${e.title && e.title !== base(e.dir) ? " · " + esc(e.title) : ""}`, a = (cls, text) => `<a class="${cls} live b" href="/localhost:${e.port}" data-p=":${e.port}" data-k="server">${text}</a>`;
+  return list.length > 1 ? a("row", `${badge("server")}<span><b>${name}</b><small>${at}</small></span>`) : a("big", `<span><em>動いているサーバー</em><b>${name}</b><small>${at}</small></span>${badge("server")}`);
+}).join("") + `</div><div class="gap b"></div>` : "");
+
 export const home = {
   sketch(s) { const d = store.get("home"); if (d && !group) this.draw(s, d); },
   draw(s, d) {
@@ -65,9 +72,9 @@ export const home = {
     const list = first ? rest.map((e) => row(e, { where: true }) + more(e)).join("") :
       `<div class="empty b" data-key="empty"><h1>該当するファイルはありません</h1><p>この60日間に変わったファイルを表示します。</p></div>`;
     const top = lines("places", [...d.places.map((e) => place(e.p, "dir")), ...pins], innerWidth >= 700 ? 6 : 3);
-    const note = tip(d), text = JSON.stringify([d.recent.map((e) => [e.p, e.t, e.more]), top, note]);
+    const note = tip(d) + live(d.servers), text = JSON.stringify([d.recent.map((e) => [e.p, e.t, e.more]), top, note]);
     if (text === s.shown) { // 中身は同じ。「3分前」などの文字だけを進める
-      const em = $(".big em", s.el); if (em) em.textContent = ago(first.t);
+      const em = $(".big[data-key] em", s.el); if (em) em.textContent = ago(first.t);
       for (const e of rest) { const m = $(`.row[data-p="${CSS.escape(e.p)}"] small`, s.el); if (m) m.textContent = `${ago(e.t)} · ${short(dirname(e.p))}`; }
       return;
     }
@@ -113,11 +120,13 @@ export function flash(el, cls = "flash") {
   el.addEventListener("animationend", (e) => e.target === el && el.classList.remove(cls), { once: true });
 }
 
+// フォルダの中身を、画面に出す順に並べる
+export const listed = (d) => d.ls.filter((e) => pref.dots || base(e.p)[0] !== ".").sort((a, b) => (pref.sort === "new" ? b.t - a.t : (b.k === "dir") - (a.k === "dir") || byName.compare(base(a.p), base(b.p))));
+
 // ---- ファイルとフォルダ。種類ごとの描き方をここに並べる ----
 export const views = {
   dir(s, d) {
-    const files = d.ls.filter((e) => pref.dots || base(e.p)[0] !== ".");
-    files.sort((a, b) => (pref.sort === "new" ? b.t - a.t : (b.k === "dir") - (a.k === "dir") || byName.compare(base(a.p), base(b.p))));
+    const files = listed(d);
     const pics = files.filter((e) => e.k === "image"), rest = files.filter((e) => e.k !== "image");
     s.grid = pref.grid[d.p] ?? (pics.length >= 4 && pics.length > rest.filter((e) => e.k !== "dir").length);
     s.files = files;
@@ -129,7 +138,7 @@ export const views = {
     const page = d.page ? `<a class="big page b" href="${esc(urlOf(d.page))}" data-p="${esc(d.page)}" data-k="html"><span><em>このフォルダはサイトです</em><b>ページを開く</b><small>${esc(d.page.slice(d.p.length + 1))}</small></span>${badge("html")}</a><div class="gap b"></div>` : "";
     const put = () => {
       s.body.innerHTML = hero(d.p, `${files.length}件${unseen ? ` · 隠しファイル${unseen}件` : ""}${d.hidden ? ` · 保護のため非表示${d.hidden}件` : ""}`) +
-        page + list + (list && tiles ? `<div class="gap b"></div>` : "") + `${tiles}${files.length ? "" : `<div class="empty b"><h1>表示できるファイルはありません</h1></div>`}${FILL}`;
+        live(d.servers) + page + list + (list && tiles ? `<div class="gap b"></div>` : "") + `${tiles}${files.length ? "" : `<div class="empty b"><h1>表示できるファイルはありません</h1></div>`}${FILL}`;
       endCrumbs(s);
     };
     if (!s.drawn) { put(); s.drawn = true; } else { const y = s.el.scrollTop, fresh = flip(keyed(s), () => { put(); s.el.scrollTop = y; }); if (s.updated) for (const el of fresh) flash(el); }
@@ -151,11 +160,26 @@ export const views = {
     f.onload = () => { f.classList.add("on"); if (s.again) f.contentWindow.postMessage({ mado: "go", y: s.again }, "*"); s.y = s.again || 0; s.again = 0; };
     const hear = ({ source, data }) => {
       if (source !== f.contentWindow || !data) return;
-      if (data.mado === "at") { s.y = +data.y || 0; s.heard(); }
+      if (data.mado === "at") { s.y = +data.y || 0; s.heard(data.end); }
+      else if (data.mado === "touch") s.touch(data);
       else if (data.mado === "open" && d.site && /^\/(?!\/)/.test(data.to)) source.location.replace(d.site + data.to); // 「/about」へ移ろうとした。サイトのフォルダの中で開く
     };
     addEventListener("message", hear); s.off.push(() => removeEventListener("message", hear));
     s.deep = history.length; if (d.note) toast(d.note);
+  },
+  // 動いている開発サーバーの画面。中での移動と題名を受け取り、こちらのURLと名前にも映す
+  server(s, d) {
+    s.body.innerHTML = `<iframe class="web" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock allow-downloads" allow="clipboard-write; fullscreen; autoplay" src="${esc(d.at + s.route.rest)}" title="localhost:${d.port}"></iframe>`;
+    const f = $("iframe", s.el); f.onload = () => f.classList.add("on");
+    s.frame = f; s.where = s.route.rest;
+    const hear = ({ source, origin, data }) => {
+      if (source !== f.contentWindow || data?.mado !== "at") return;
+      if (+data.port && data.port != d.port) { d.port = +data.port; d.at = origin; s.key = s.route.path = ":" + d.port; } // 別のサーバーへのリンクをたどった
+      f.classList.add("on"); s.where = String(data.to); s.title = String(data.title || ""); s.heard(); s.renamed();
+    };
+    addEventListener("message", hear); s.off.push(() => removeEventListener("message", hear));
+    s.deep = history.length;
+    native?.send("own", d.at); // 別の窓で開くときも、アプリの中で開く
   },
   table(s, d) { if (d.chunk) return views.code(s, d); s.body.innerHTML = head(d) + `<div class="sheetbox">${d.html}</div>`; endCrumbs(s); },
   code(s, d) {
@@ -256,7 +280,9 @@ function dress(roots) {
     const k = [...el.classList].find((c) => MARKS[c]) || "note";
     el.insertAdjacentHTML("afterbegin", `<svg class="ic" viewBox="0 0 40 40" aria-hidden="true"><use class="sh" href="#s-${FORM[k] || "circle"}"/><use href="#i-${MARKS[k]}" x="9" y="9" width="22" height="22"/></svg>`);
   }
-  for (const a of pick(roots, "a[data-p]:not(.pic)")) if (!$("img", a)) a.insertAdjacentHTML("afterbegin", icon(a.dataset.k || "other"));
+  // PCで動いているサーバーへのリンクも、この中で開く
+  for (const a of pick(roots, "a[target]")) { const u = localOf(a.getAttribute("href")); if (u) { a.setAttribute("href", u); a.removeAttribute("target"); a.dataset.p = u.match(/^\/localhost(:\d+)/)[1]; a.dataset.k = "server"; } }
+  for (const a of pick(roots, "a[data-p]:not(.pic)")) if (!$("img, svg", a)) a.insertAdjacentHTML("afterbegin", icon(a.dataset.k || "other"));
   for (const a of pick(roots, "a[target]")) if (!$("img", a)) a.insertAdjacentHTML("beforeend", icon("out"));
   for (const ul of pick(roots, "ul, ol")) {
     const boxes = [...ul.children].map((li) => $(":scope > input, :scope > p > input", li)).filter(Boolean), done = boxes.filter((b) => b.checked).length;

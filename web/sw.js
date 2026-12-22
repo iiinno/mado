@@ -1,7 +1,7 @@
 // 画面の枠だけを手元に置き、起動を通信待ちにしない。ファイルの中身は保存しない。
 const BUILD = "__BUILD__", CACHE = "mado-" + BUILD;
 const VENDOR = "mado-vendor-__VENDOR__"; // 数式や図の部品は大きいので、アプリの更新とは別に残す
-const SHELL = ["/", ...["theme.js", "app.css", "app.js", "util.js", "motion.js", "shapes.js", "zoom.js", "views.js", "sheet.js", "settings.js", "gallery.js", "pdfview.js"].map((f) => `/a/${BUILD}/${f}`)];
+const SHELL = ["/", ...["theme.js", "app.css", "app.js", "util.js", "motion.js", "shapes.js", "zoom.js", "views.js", "pull.js", "sheet.js", "settings.js", "gallery.js", "pdfview.js"].map((f) => `/a/${BUILD}/${f}`)];
 
 addEventListener("install", (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => skipWaiting())));
 addEventListener("activate", (e) => e.waitUntil((async () => {
