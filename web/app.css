@@ -235,7 +235,8 @@ button.more { width: 100%; text-align: left; } .proj { margin: 0; padding: var(-
 .md .alert a:not([data-p]) { color: inherit; }
 
 /* コード。見出しに言語と操作を置き、長いものは畳む */
-.md code { font-family: var(--mono); font-size: .88em; padding: .18em .4em; border-radius: 6px; background: var(--surface); }
+.md code { font-family: var(--mono); font-size: .88em; padding: .18em .4em; border-radius: 6px; background: var(--surface); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.md :is(h1, h2, h3, h4, h5, h6) code { padding-block: 0; }
 .md .code { position: relative; border-radius: var(--r-20); background: var(--raised); overflow: hidden; }
 .md .tools { display: flex; align-items: center; min-height: 48px; padding: 0 var(--s-4) 0 20px; font-size: var(--t-14); color: var(--text-2); font-weight: 600; } .tools > span { flex: 1; } .tools svg { width: 20px; height: 20px; }
 .tools .ib[aria-pressed=true] { background: var(--action-soft); color: var(--on-soft); }
@@ -248,12 +249,12 @@ button.more { width: 100%; text-align: left; } .proj { margin: 0; padding: var(-
 /* 表。はみ出すときは先頭の列を残して横に動かす。1行ずつの札にも切り替えられる */
 .md .tbl { border-radius: var(--r-20); background: var(--raised); overflow: hidden; }
 .tbl .sc { overflow-x: auto; overscroll-behavior-x: contain; }
-.md table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: .9em; line-height: 1.6; overflow-wrap: normal; word-break: auto-phrase; }
+.md table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: .9em; line-height: 1.6; overflow-wrap: break-word; word-break: auto-phrase; } /* 列の幅は単語の長さで決め、上限より長い名前だけを途中で折る */
 .md th, .md td { padding: var(--s-12) var(--s-12); text-align: left; vertical-align: top; min-width: 4.500em; max-width: 17em; } .md :is(th, td):first-child { padding-left: 20px; } .md :is(th, td):last-child { padding-right: 20px; }
-.md th { font-weight: 700; background: var(--action-soft); color: var(--on-soft); white-space: nowrap; } .md tbody tr + tr > * { border-top: 1px solid var(--line); }
-.md [align=center] { text-align: center; } .md [align=right] { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.md th { font-weight: 700; background: var(--action-soft); color: var(--on-soft); } .md tbody tr + tr > * { border-top: 1px solid var(--line); }
+.md [align=center] { text-align: center; } .md [align=right] { text-align: right; font-variant-numeric: tabular-nums; }
 .md .wide table { width: max-content; } .md .wide :is(th, td) { max-width: 15em; }
-.tbl.wide:not(.cards) :is(th, td):first-child { position: sticky; left: 0; z-index: 1; max-width: 9em; } .tbl.wide:not(.cards) td:first-child { background: var(--raised); }
+.tbl.wide:not(.cards) :is(th, td):first-child { position: sticky; left: 0; z-index: 1; max-width: min(12em, 46vw); } .tbl.wide:not(.cards) td:first-child { background: var(--raised); }
 .tbl.wide:not(.cards) :is(th, td):first-child::after { content: ""; position: absolute; inset: 0 -12px 0 auto; width: 12px; background: linear-gradient(90deg, rgb(0 0 0 / .1), transparent); opacity: 0; transition: opacity var(--fade); } .tbl.wide.moved :is(th, td):first-child::after { opacity: 1; }
 .md .tbl.cards { background: none; border-radius: 0; } .tbl.cards .tools { padding: 0 0 var(--s-8); } .cards :is(table, tbody) { display: block; } .md .cards table { width: auto; } .cards thead { display: none; }
 .cards tr { display: block; padding: var(--s-16) 20px; margin-bottom: 2px; border-radius: var(--r-4); background: var(--raised); } .cards tbody tr:first-child { border-radius: var(--r-20) var(--r-20) var(--r-4) var(--r-4); } .cards tbody tr:last-child { border-radius: var(--r-4) var(--r-4) var(--r-20) var(--r-20); }
