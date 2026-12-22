@@ -3,9 +3,9 @@ import java.util.Properties
 
 plugins { id("com.android.application") }
 
-// 接続先はビルドのときに埋め込む。make apk が、動いている mado から受け取って渡す
-val origin = providers.gradleProperty("origin").get().trimEnd('/')
-val address = URI(origin)
+// 接続先は、PCのmadoがAPKを渡すときに書き足す (apk.go)。エミュレーターで試すときだけ -Porigin で埋め込む
+val origin = providers.gradleProperty("origin").getOrElse("").trimEnd('/')
+val address = origin.ifEmpty { null }?.let(::URI)
 val signing = rootProject.file("../data/android.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use(::load) } }
 
 android {
@@ -16,11 +16,11 @@ android {
         minSdk = 30
         targetSdk = 36
         versionCode = providers.gradleProperty("build").getOrElse("1").toInt()
-        versionName = "1.0.$versionCode"
+        versionName = providers.gradleProperty("name").getOrElse("dev")
         buildConfigField("String", "ORIGIN", "\"$origin\"")
         buildConfigField("String", "CONTROL", "\"${providers.gradleProperty("control").getOrElse("")}\"")
-        manifestPlaceholders["host"] = address.host
-        manifestPlaceholders["port"] = address.port.toString()
+        manifestPlaceholders["host"] = address?.host ?: "*.ts.net"
+        manifestPlaceholders["port"] = (address?.port ?: 8600).toString()
     }
     buildFeatures { buildConfig = true }
     signingConfigs {

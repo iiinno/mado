@@ -8,3 +8,4 @@ android/app/build/
 android/app/libs/
 android/app/src/debug/res/raw/
 android/local.properties
+config.json

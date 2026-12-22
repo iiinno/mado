@@ -35,6 +35,9 @@ type Config struct {
 	Devices  []string `json:"devices"`  // 許可する端末名。空なら自分のスマホとこのPC
 }
 
+// version は make が、いちばん新しい v0.1.0 のようなタグから入れる。
+var version = "dev"
+
 func expand(home string, list []string) []string {
 	out := make([]string, len(list))
 	for i, p := range list {
@@ -55,12 +58,13 @@ func loadConfig(dir string) (*Config, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	c := standard(home)
 	b, err := os.ReadFile(filepath.Join(dir, "config.json"))
-	if err != nil {
-		return nil, "", err
+	if err == nil {
+		c = Config{}
+		err = json.Unmarshal(b, &c)
 	}
-	var c Config
-	if err := json.Unmarshal(b, &c); err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return nil, "", fmt.Errorf("config.json: %w", err)
 	}
 	c.Roots, c.Hidden, c.Index, c.Skip = expand(home, c.Roots), expand(home, c.Hidden), expand(home, c.Index), expand(home, c.Skip)
@@ -103,7 +107,7 @@ func serve(dir string, c *Config, home string) error {
 	}
 	fence := newFence(dir, c, home)
 	names := Names{home, c.Projects}
-	s := &Server{desk: newDesk(fence, names, filepath.Join(data, "desk.json")), keep: &Keeper{dir: filepath.Join(data, "kept")}, listen: c.Listen, servers: newServers(fence, c.Servers, filepath.Join(data, "servers.json"), askPorts), fence: fence, names: names, app: filepath.Join(dir, "dist", "mado.apk"), index: newIndex(fence, c.Index, c.Skip, c.Projects), places: c.Places, key: key, data: data, thumbs: make(chan struct{}, 4)}
+	s := &Server{desk: newDesk(fence, names, filepath.Join(data, "desk.json")), keep: &Keeper{dir: filepath.Join(data, "kept")}, listen: c.Listen, servers: newServers(fence, c.Servers, filepath.Join(data, "servers.json"), askPorts), host: host, fence: fence, names: names, app: filepath.Join(dir, "dist", "mado.apk"), index: newIndex(fence, c.Index, c.Skip, c.Projects), places: c.Places, key: key, data: data, thumbs: make(chan struct{}, 4)}
 	go s.sweep()
 	web, err := fs.Sub(embedded, "web")
 	if err != nil {
@@ -188,7 +192,8 @@ func main() {
   mado agents            このPCのAIと、madoにつながっているかを表示する。on でつなぎ、off で外す
   mado mcp               AIのアプリから呼ばれ、標準入出力で道具を渡す(MCP)
   mado setup             このPCで使えるようにして、スマホで読み取るQRコードを出す
-  mado serve             サーバーを動かす`)
+  mado serve             サーバーを動かす
+  mado version           版を表示する`)
 	}
 	flag.Parse()
 	if *dir == "" {
@@ -200,6 +205,10 @@ func main() {
 			log.Fatal(err)
 		}
 		*dir = filepath.Dir(filepath.Dir(exe))
+	}
+	if flag.Arg(0) == "version" {
+		fmt.Println(version)
+		return
 	}
 	if flag.Arg(0) == "ports" { // mado-ports.socket が呼ぶ
 		all, err := listening()

@@ -7,10 +7,10 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** 画面の外から、PCのmadoと話す。 */
 /** PCには届いたが、断られた。理由は、そのまま見せられる文で届く。 */
 class Refused(why: String) : IOException(why)
 
+/** 画面の外から、PCのmadoと話す。 */
 object Pc {
     private val main = Handler(Looper.getMainLooper())
 
@@ -23,7 +23,7 @@ object Pc {
 
     fun open(c: Context, path: String, set: HttpURLConnection.() -> Unit = {}): HttpURLConnection {
         val road = Link.of(c).await(20_000) ?: throw IOException("PCに接続できません")
-        val con = URL(BuildConfig.ORIGIN + path).openConnection(road) as HttpURLConnection
+        val con = URL(App.origin + path).openConnection(road) as HttpURLConnection
         con.connectTimeout = 15_000; con.readTimeout = 30_000
         con.set()
         return con

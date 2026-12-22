@@ -176,7 +176,7 @@ func (m *mcp) take(ctx context.Context, q message) {
 			p.ProtocolVersion = "2025-06-18"
 		}
 		m.agent = cmpOr(m.agent, p.ClientInfo.Name)
-		m.send(schema{"id": q.ID, "result": schema{"protocolVersion": p.ProtocolVersion, "capabilities": schema{"tools": schema{}}, "serverInfo": schema{"name": "mado", "title": "mado", "version": "1"}, "instructions": guide}})
+		m.send(schema{"id": q.ID, "result": schema{"protocolVersion": p.ProtocolVersion, "capabilities": schema{"tools": schema{}}, "serverInfo": schema{"name": "mado", "title": "mado", "version": version}, "instructions": guide}})
 		m.background.Go(func() {
 			if err := m.pc.call(ctx, "hello", nil, nil); err != nil && ctx.Err() == nil {
 				log.Print(err)

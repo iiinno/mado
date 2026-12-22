@@ -16,6 +16,8 @@ export const base = (p) => p.slice(p.lastIndexOf("/") + 1) || "/";
 export const dirname = (p) => p.slice(0, p.lastIndexOf("/")) || "/";
 // ファイルの場所と短いURLの対応。決まりは link.go と同じで、/mado/web/app.js:300、/~/ホームの中、/f/絶対パス の3つの形がある
 const { home: HOME, projects: PROJECTS } = document.body.dataset, TAKEN = document.body.dataset.taken.split(" ");
+// アプリの版。0.1.0 は 100000、そこから3つ先のコミットは 100003 (Makefile)
+export const ver = (code) => { const n = Math.floor(code / 1000); return `${Math.floor(n / 1e4)}.${Math.floor(n / 100) % 100}.${n % 100}` + (code % 1000 ? `+${code % 1000}` : ""); };
 const under = (dir, p) => (!dir ? null : p === dir ? "" : p.startsWith(dir + "/") ? p.slice(dir.length + 1) : null);
 export function urlOf(p, line) {
   const own = under(PROJECTS, p), rest = under(HOME, p);

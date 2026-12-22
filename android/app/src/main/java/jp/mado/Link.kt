@@ -54,7 +54,7 @@ class Link private constructor(context: Context) {
     private val work = Executors.newSingleThreadExecutor()
     private val net = context.getSystemService(ConnectivityManager::class.java)
     private val dir = File(context.filesDir, "tailscale")
-    private val address = URI(BuildConfig.ORIGIN)
+    private val address = URI(App.origin)
     private val target = "${address.host}:${address.port}"
 
     @Volatile var road: Road = Road.Looking

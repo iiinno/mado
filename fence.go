@@ -60,7 +60,7 @@ type Fence struct {
 }
 
 func within(p, dir string) bool {
-	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/")
+	return dir != "" && (p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/"))
 }
 
 func (f *Fence) isRoot(p string) bool {

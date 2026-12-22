@@ -127,7 +127,7 @@ object Notes {
         .setContentIntent(page(c, "/ai")).setOngoing(true).build()
 
     private fun page(c: Context, path: String): PendingIntent = PendingIntent.getActivity(c, path.hashCode(),
-        Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.ORIGIN + path), c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        Intent(Intent.ACTION_VIEW, Uri.parse(App.origin + path), c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     fun show(c: Context, prefs: Prefs, n: JSONObject) {
         val kind = n.getString("kind"); val id = n.getString("id")

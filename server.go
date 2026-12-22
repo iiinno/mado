@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,7 @@ type Server struct {
 	fence  *Fence
 	names  Names
 	app    string // Androidアプリのファイル。作っていなければ存在しない
+	host   string // スマホから見た、このPCの名前とポート
 	index  *Index
 	places []Place
 	key    []byte
@@ -230,21 +232,19 @@ func (s *Server) appVersion() int {
 }
 
 func (s *Server) handleApp(w http.ResponseWriter, r *http.Request) {
-	f, err := os.Open(s.app)
+	apk, err := os.ReadFile(s.app)
 	if err != nil {
 		http.Error(w, "アプリがまだありません。PCで make apk を実行してください", http.StatusNotFound)
 		return
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
+	if apk, err = stamp(apk, "https://"+s.host); err != nil {
 		fail(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
 	w.Header().Set("Content-Disposition", `attachment; filename="mado.apk"`)
 	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, "mado.apk", info.ModTime(), f)
+	http.ServeContent(w, r, "mado.apk", time.Time{}, bytes.NewReader(apk))
 }
 
 // inert は、スクリプトとして読み込まれないように、実行できる形式をただの文字として扱う。

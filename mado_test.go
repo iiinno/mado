@@ -1,6 +1,8 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -709,5 +711,52 @@ func TestRecentBursts(t *testing.T) {
 	}
 	if got["a"] != 30 || got["b"] != 0 {
 		t.Errorf("一度に書かれた画像: %v", got)
+	}
+}
+
+func TestStampKeepsApkReadable(t *testing.T) {
+	apk, err := os.ReadFile("dist/mado.apk")
+	if err != nil {
+		t.Skip("make apk の後だけ確かめる")
+	}
+	const origin = "https://pc.example.ts.net:8600"
+	once, err := stamp(apk, "https://old.example.ts.net:8600")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := stamp(once, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(out, []byte(origin)) || bytes.Contains(out, []byte("old.example")) {
+		t.Fatal("接続先が入れ替わっていない")
+	}
+	z, err := zip.NewReader(bytes.NewReader(out), int64(len(out)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.ReadFile(z, "AndroidManifest.xml"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stamp([]byte("PK\x05\x06"), origin); err == nil {
+		t.Fatal("壊れたAPKを受け取った")
+	}
+}
+
+func TestStandardConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home+"/.config")
+	c := standard(home)
+	if c.Projects != "" || len(c.Hidden) != 0 || c.Places[len(c.Places)-1].Path != "~" {
+		t.Fatalf("何もないホーム: %+v", c)
+	}
+	write(t, home+"/dev/app/a.md", "a")
+	write(t, home+"/.claude/plans/a.md", "a")
+	if c = standard(home); c.Projects != "~/dev" || !slices.Equal(c.Hidden, []string{"~/.claude/plans"}) {
+		t.Fatalf("フォルダを見つけていない: %+v", c)
+	}
+	if (Names{home, ""}).URL("/tmp/a.log", 0) != "/f/tmp/a.log" {
+		t.Fatal("projects が空のとき、ホームの外を取り違えた")
 	}
 }

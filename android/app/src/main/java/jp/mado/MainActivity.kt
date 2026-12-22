@@ -49,7 +49,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
-private const val ORIGIN = BuildConfig.ORIGIN
+private val ORIGIN get() = App.origin
 private const val PICK = 1
 private val AI = Regex("t3|claude|chatgpt|openai|codex|gemini|anthropic|cursor|copilot|grok|deepseek|perplexity|termux|discord|slack|telegram", RegexOption.IGNORE_CASE)
 
@@ -77,6 +77,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        if (ORIGIN.isEmpty()) { startActivity(Intent(this, Guide::class.java)); finish(); return }
         window.setDecorFitsSystemWindows(false)
         root = FrameLayout(this)
         cover = Cover(this)
@@ -107,7 +108,7 @@ class MainActivity : Activity() {
     }
     // 画面を離れても、AIを使っている間だけは知らせを待つ
     override fun onStop() { super.onStop(); web.onPause(); Ear.looking = { null }; Watch.begin(this); Ear.drop(this, "screen"); link.stop() }
-    override fun onDestroy() { super.onDestroy(); link.detach(way); popup?.destroy(); web.destroy() }
+    override fun onDestroy() { super.onDestroy(); if (!::link.isInitialized) return; link.detach(way); popup?.destroy(); web.destroy() }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); web.saveState(out) }
 
     override fun onNewIntent(intent: Intent) {

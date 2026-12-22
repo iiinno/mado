@@ -13,6 +13,7 @@
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent> <!-- 使っているAIアプリを選ぶ -->
     </queries>
     <application
+        android:name=".App"
         android:label="mado"
         android:icon="@mipmap/icon"
         android:theme="@style/App"
@@ -44,6 +45,7 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <activity android:name=".Guide" android:exported="false" />
         <!-- PCのAIからの知らせ。AIを使っている間だけ、または設定でいつもつなぐ -->
         <service android:name=".Watch" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="利用者のPCで動くAIの、終了と質問の知らせを受け取る" />

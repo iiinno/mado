@@ -1,4 +1,4 @@
-import { $, $$, esc, icon, store, toast, native } from "./util.js";
+import { $, $$, esc, icon, store, toast, native, ver } from "./util.js";
 import { tick } from "./motion.js";
 import { pref, setPref, setPhone, isDark } from "./views.js";
 
@@ -17,7 +17,7 @@ function app() {
   const state = p.own === undefined ? "" : p.own ? "アプリの中のTailscaleで接続中" : "スマホのTailscaleで接続中";
   return `<button class="opt" data-act="settings">${icon("wide")}${text("PCとのつなぎ方", state)}</button>
     <button class="opt" data-act="links">${icon("link")}${text("リンクをこのアプリで開く", p.links ? "" : "次の画面で「リンクを追加」を押し、PCの名前にチェックを入れます。")}<em>${p.links ? "設定済み" : "未設定"}</em></button>` +
-    (latest > p.v ? `<a class="opt" href="/mado.apk" download>${icon("save")}${text("新しいバージョンがあります", `1.0.${p.v} から 1.0.${latest} へ。設定は残ります。`)}<em class="go">更新する</em></a>` : `<div class="opt">${icon("info")}${text("バージョン", p.v ? "1.0." + p.v : "")}<em>最新です</em></div>`);
+    (latest > p.v ? `<a class="opt" href="/mado.apk" download>${icon("save")}${text("新しいバージョンがあります", `${ver(p.v)} から ${ver(latest)} へ。設定は残ります。`)}<em class="go">更新する</em></a>` : `<div class="opt">${icon("info")}${text("バージョン", p.v ? ver(p.v) : "")}<em>最新です</em></div>`);
 }
 
 const WAYS = { auto: "AIを使っている間だけつなぎます。それ以外は、15分おきに確かめます。", always: "つないだままにします。すぐ届きますが、電池を多めに使います。", off: "知らせを受け取りません。" };

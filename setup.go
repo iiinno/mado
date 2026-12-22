@@ -96,6 +96,9 @@ func setUp(dir string, c *Config, home string) error {
 	}
 	done("Tailscaleにつながっています")
 
+	if err := writeConfig(dir, home); err != nil {
+		return err
+	}
 	if err := installService(dir); err != nil {
 		return err
 	}

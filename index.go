@@ -50,7 +50,10 @@ type Index struct {
 
 func newIndex(f *Fence, roots, skip []string, projects string) *Index {
 	ix := &Index{fence: f, roots: roots, skip: map[string]bool{}, snap: &Snapshot{}}
-	ix.homes = slices.Concat([]string{projects}, f.hidden, f.roots, roots)
+	ix.homes = slices.Concat(f.hidden, f.roots, roots)
+	if projects != "" {
+		ix.homes = append(ix.homes, projects)
+	}
 	slices.SortFunc(ix.homes, func(a, b string) int { return len(b) - len(a) })
 	ix.cond = sync.NewCond(&ix.mu)
 	for _, s := range skip {

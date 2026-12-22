@@ -39,7 +39,7 @@ class Files : DocumentsProvider() {
     override fun onCreate() = true
 
     override fun queryRoots(projection: Array<String>?): Cursor = MatrixCursor(projection ?: arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY, Root.COLUMN_ICON, Root.COLUMN_FLAGS, Root.COLUMN_DOCUMENT_ID)).apply {
-        newRow().add(Root.COLUMN_ROOT_ID, "pc").add(Root.COLUMN_TITLE, "mado").add(Root.COLUMN_SUMMARY, "PCのファイル").add(Root.COLUMN_ICON, R.mipmap.icon)
+        if (App.origin.isNotEmpty()) newRow().add(Root.COLUMN_ROOT_ID, "pc").add(Root.COLUMN_TITLE, "mado").add(Root.COLUMN_SUMMARY, "PCのファイル").add(Root.COLUMN_ICON, R.mipmap.icon)
             .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_SEARCH or Root.FLAG_SUPPORTS_IS_CHILD).add(Root.COLUMN_DOCUMENT_ID, TOP)
     }
 
