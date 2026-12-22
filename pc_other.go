@@ -145,7 +145,7 @@ func confined(name string, args ...string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	late := time.AfterFunc(12*time.Second, g.kill)
+	late := time.AfterFunc(40*time.Second, g.kill) // macOSは、ブラウザを初めて開くときに中身を確かめるので遅い
 	defer late.Stop()
 	err = cmd.Wait()
 	g.kill()

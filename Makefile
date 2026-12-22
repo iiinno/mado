@@ -1,5 +1,5 @@
 # make deploy で、テスト・ビルド・再起動までを行う。make apk は Android アプリを dist/mado.apk に作る
-.PHONY: build test deploy install apk release packages
+.PHONY: build test deploy install apk release packages publish
 
 # 版は、いちばん新しい v0.1.0 のようなタグから決める。タグの後のコミットは、0.1.0+3 のように数を付ける
 TAG := $(shell git describe --tags --long --match 'v*' 2>/dev/null || echo v0.0.1-0-x)
@@ -64,3 +64,6 @@ packages:
 		fi || exit 1; \
 	done
 	cd dist/release && sha256sum *.* > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS
+# 配布物を GitHub に載せる。NOTES に説明のファイルを渡す
+publish:
+	gh release create $(shell git describe --tags --exact-match) $(wildcard dist/release/*.gz dist/release/*.zip) dist/release/SHA256SUMS --verify-tag --title $(shell git describe --tags --exact-match) --notes-file $(NOTES)

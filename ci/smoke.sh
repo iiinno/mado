@@ -15,11 +15,13 @@ code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 if [ $win ]; then
   home=$(cygpath -m "$USERPROFILE") dir=$(cygpath -u "$LOCALAPPDATA")/mado
   mkdir -p "/c/Program Files/Tailscale"; go build -o "/c/Program Files/Tailscale/tailscale.exe" ./ci/tailscale
-  install() { powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw -Encoding UTF8 docs/install.ps1 | iex"; }
+  script="Get-Content -Raw -Encoding UTF8 docs/install.ps1"
+  [ -d dist/release ] || script="irm https://iiinno.github.io/mado/install.ps1"
+  shell=powershell; install() { $shell -NoProfile -ExecutionPolicy Bypass -Command "$script | iex"; shell=pwsh; } # 2回目は新しいPowerShellで
 else
   home=$HOME dir=$HOME/.local/share/mado
   sudo mkdir -p /usr/local/bin; go build -o /tmp/tailscale ./ci/tailscale; sudo mv /tmp/tailscale /usr/local/bin/
-  install() { sh docs/install.sh; }
+  install() { if [ -d dist/release ]; then sh docs/install.sh; else curl -fsSL https://iiinno.github.io/mado/install.sh | sh; fi; }
 fi
 url=http://127.0.0.1:4600 mado=$dir/bin/mado$exe
 enc() { node -p 'encodeURIComponent(process.argv[1])' "$1"; }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
@@ -43,7 +44,7 @@ func (s *Server) shoot(n *Node, dst string) error {
 		"--window-size=500,640", "--virtual-time-budget=3000", "--user-data-dir="+filepath.Join(tmp, "p"), "--screenshot="+png,
 		"http://"+s.listen+s.viewURL(page)+"?mado=shot")
 	if err != nil {
-		return errors.New(oneLine(string(out), 300))
+		return fmt.Errorf("%w: %s", err, oneLine(string(out), 300))
 	}
 	return makeThumb(png, dst)
 }
