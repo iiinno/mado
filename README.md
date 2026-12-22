@@ -1,4 +1,8 @@
+<img src="web/icons/icon.svg" width="96" alt="">
+
 # mado
+
+[公式サイト](https://iiinno.github.io/mado/) · [ダウンロード](https://github.com/iiinno/mado/releases/latest) · [English](README.en.md)
 
 PCのファイルを、Tailscale経由でスマートフォンから読むための閲覧専用ビューアです。先にダウンロードしなくても、必要な部分だけを読み込んで表示します。表示した画像などは、ブラウザの一時保存に残ることがあります。
 
@@ -95,23 +99,38 @@ AIが動いている途中の様子や、AIアプリが出す許可の確認は�
 
 ## 導入
 
-PCとスマートフォンの両方にTailscaleを入れ、同じアカウントでログインしておきます。PCにはGoも必要です。Chromium系のブラウザがあればHTMLの見本の絵が、ffmpegがあれば動画の見本の絵が付きます。
+用意するものは次の2つです。
+
+- LinuxのPC (x86_64かarm64)。systemdでサービスを動かします。Chromium系のブラウザがあればHTMLの見本の絵が、ffmpegがあれば動画の見本の絵が付きます。
+- Android 11以降の64ビットARM端末。アプリを入れず、ブラウザで使うこともできます。
+
+PCとスマートフォンの両方に [Tailscale](https://tailscale.com/download) を入れ、同じアカウントでログインしてから、PCで次のコマンドを実行します。
 
 ```bash
-make install
+curl -fsSL https://iiinno.github.io/mado/install.sh | sh
 ```
 
-足りないものがあれば、次にすることを表示して止まります。直してからもう一度実行してください。準備が終わるとQRコードを表示するので、スマートフォンで読み取ります。QRコードは `mado setup` でもう一度表示できます。
+足りないものがあれば、次にすることを表示して止まります。直してからもう一度実行してください。準備が終わるとQRコードを表示するので、スマートフォンで読み取ります。開いた画面の「アプリを入れる」を押すと、Androidアプリが入ります。QRコードは `mado setup` でもう一度表示できます。
 
-サーバーは、PCにログインしている間だけ動きます。コードを変えたときは `make deploy`、`config.json` だけを変えたときは `systemctl --user restart mado` を実行します。
+ファイルは `~/.local/share/mado` に入ります。サーバーは、PCにログインしている間だけ動きます。設定の `config.json` は、初回にPCのフォルダを調べて作ります。書き換えたら `systemctl --user restart mado` を実行します。
+
+### 更新
+
+導入と同じコマンドをもう一度実行します。設定は残ります。その後にアプリを開くと、トップ画面に「新しいバージョンがあります」と表示し、その場で更新できます。
+
+### ソースから作る
+
+Goが要ります。コードを変えたときは `make deploy` を実行します。
+
+```bash
+git clone https://github.com/iiinno/mado && cd mado && make install
+```
 
 ## Androidアプリ
 
-```bash
-make apk
-```
+アプリは、PCのmadoから入れます。PCのmadoは、アプリを渡すときに、つなぐPCの名前を書き足します。このため、GitHubから直接ダウンロードしたアプリは、つなぐ相手が分からず使えません。PCの名前を変えたときも、PCのmadoから入れ直します。
 
-`dist/mado.apk` ができると、スマートフォンのブラウザでmadoを開いたときに、トップ画面に「アプリを入れる」と表示します。2回目からは、アプリのトップ画面に「新しいバージョンがあります」と表示し、その場で更新できます。初めて入れるときと最初に更新するときは、提供元の許可を求められます。対象はAndroid 11以降の64ビットARM端末です。
+初めて入れるときと最初に更新するときは、提供元の許可を求められます。
 
 アプリは、次の順でPCへの経路を選びます。
 
@@ -120,11 +139,15 @@ make apk
 
 内蔵したTailscaleへのログインとログアウトは、設定画面の「PCとのつなぎ方」からも行えます。ログアウトしても端末の登録が残る場合は、Tailscaleの管理画面で削除します。
 
-接続先のURLは、ビルドするときに埋め込みます。PCの名前を変えたら、`make apk` で作り直します。
+### アプリを自分で作る
 
-署名の鍵は、最初の `make apk` で `data/android.jks` に作ります。パスワードは `data/android.properties` にあります。どちらもGitには入りません。鍵をなくすと上書き更新ができず、アプリを一度アンインストールすることになるので、2つとも控えておきます。
+```bash
+make apk
+```
 
-ビルドには、JDK 21、Android SDK、NDKを使います。場所を指定しなければ、`~/.local/opt/jdk-21` と `~/.local/opt/android-sdk` を使います。
+`dist/mado.apk` ができます。ビルドには、JDK 21、Android SDK、NDKを使います。場所を指定しなければ、`~/.local/opt/jdk-21` と `~/.local/opt/android-sdk` を使います。
+
+署名の鍵は、最初の `make apk` で `data/android.jks` に作ります。パスワードは `data/android.properties` にあります。どちらもGitには入りません。鍵をなくすと上書き更新ができず、アプリを一度アンインストールすることになるので、2つとも控えておきます。配布版のアプリとは鍵が違うので、入れ替えるときもアンインストールが必要です。
 
 ## 画面の操作
 
@@ -200,7 +223,7 @@ PCとつながらない間は、画面にその理由を表示します。つな
 | ホームの外 | `/f/tmp/build.log` |
 | 動いているサーバー | `/localhost:5173/cart` |
 
-先頭にプロジェクト名を置けるのは、`config.json` の `projects` に書いたフォルダの直下だけです。
+先頭にプロジェクト名を置けるのは、`config.json` の `projects` に書いたフォルダの直下だけです。初回の設定では、`~/Projects` や `~/dev` など、よくある名前のフォルダを探して入れます。
 
 リンクはPCで `mado link <パス>` を実行すると作れます。`mado link -m <パス>` では、チャットに貼れる `[ファイル名](URL)` の形になります。開けないファイルを渡すと、リンクの代わりに理由を表示します。`mado link http://localhost:5173/cart` のように、動いているサーバーのURLも渡せます。
 
@@ -216,6 +239,7 @@ PCとつながらない間は、画面にその理由を表示します。つな
 - `roots` にあるフォルダの外は開けません。リンクをたどった先も同じ基準で調べます。
 - ホーム直下の隠しフォルダは、`hidden` に書いたものだけを表示します。
 - `.env`、`.ssh`、`*.pem` など、鍵や認証情報に多い名前のファイルは表示しません。名前で判断するので、ふつうの名前のファイルに書いた秘密の値は隠せません。対象の名前は `fence.go` にあります。
+- サーバーは、PCの中からの接続 (`127.0.0.1:4600`) を区別せずに受け付けます。1台のPCを何人かで使っている場合、同じPCにログインしているほかの人にも、あなたのファイルが見えます。
 - madoにはファイルを書き込んだり消したりする機能がありません。ただし、`package.json` の命令と、動いているサーバーの画面での操作は、PCで行ったときと同じ結果になります。
 - 動いているサーバーは `servers` に書いたポートを通して開きます。同時に開けるのは、書いた数までです。接続できる端末はmado本体と同じです。`servers` を空にすると、この機能は止まります。数を変えたときは `mado setup` を実行します。
 
@@ -225,6 +249,7 @@ HTMLは隔離して動かすので、madoの画面やほかのファイルには
 
 | ファイル | 役割 |
 |---|---|
+| `config.go` | 初回の設定 |
 | `fence.go` | 開いてよいパスの判定 |
 | `access.go` | 接続してよい端末の判定 |
 | `index.go` | ファイル名の検索と「最近の変更」 |
@@ -237,12 +262,23 @@ HTMLは隔離して動かすので、madoの画面やほかのファイルには
 | `run.go` | `package.json` の命令 |
 | `keep.go` | HTMLが残した内容の保存 |
 | `servers.go`、`gate.go` | 動いているサーバーの検出と中継 |
+| `apk.go` | アプリを渡すときに、つなぐPCの名前を書き足す処理 |
 | `android/` | Androidアプリ。`android/core/` は内蔵したTailscaleの部分 |
 | `web/` | 画面。`web/hold.js` は長押しの表示、`web/vendor/` はPDF.js、KaTeX、Mermaidの配布物 |
 
-止めるときは、次のコマンドを実行します。
+## アンインストール
+
+AIへの登録を外し、サービスと公開を止めてから、フォルダを消します。スマートフォンのアプリは、ふつうのアプリと同じように消せます。
 
 ```bash
+mado agents off
 systemctl --user disable --now mado mado-ports.socket
 for p in 8600 8601 8602 8603 8604; do tailscale serve --https=$p off; done
+rm -r ~/.local/share/mado ~/.local/bin/mado
 ```
+
+## ライセンス
+
+[MIT](LICENSE) です。含まれる部品のライセンスは [THIRD_PARTY.md](THIRD_PARTY.md) にあります。
+
+脆弱性を見つけたときは、公開のIssueではなく、[非公開の報告](https://github.com/iiinno/mado/security/advisories/new) から知らせてください。
