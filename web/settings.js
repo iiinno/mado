@@ -31,7 +31,7 @@ export const settings = {
         <div class="opt col">${icon("size")}${text("文字の大きさ")}<div class="step"><button data-set="zoom" data-v="-0.1" aria-label="小さく">−</button><em>${Math.round(pref.zoom * 100)}%</em><button data-set="zoom" data-v="0.1" aria-label="大きく">+</button></div>
           <p class="sample">文書とコードは、この大きさで表示します。</p></div></div></div>` +
       sec("ファイルの表示", `<div class="opt col">${icon("sort")}${text("フォルダの並び順")}<div class="seg" role="group" aria-label="フォルダの並び順">${[["name", "名前順"], ["new", "新しい順"]].map(([v, n]) => `<button data-set="sort" data-v="${v}" aria-pressed="${pref.sort === v}">${n}</button>`).join("")}</div></div>` +
-        flip("dots", "eye", "隠しファイルを表示", "名前が . で始まるファイルとフォルダ", pref.dots) + flip("wrap", "wrap", "コードの長い行を折り返す", "", pref.wrap) + flip("cards", "cards", "幅の広い表をカードで表示", "Markdownの表を、1行ずつ縦に並べます。", !!pref.cards)) +
+        flip("dots", "eye", "隠しファイルを表示", "名前が . で始まるファイルとフォルダ", pref.dots) + flip("fold", "wrap", "コードの長い行を折り返す", "続きは字下げの位置にそろえます。", pref.fold) + flip("cards", "cards", "幅の広い表をカードで表示", "Markdownの表を、1行ずつ縦に並べます。", !!pref.cards)) +
       sec("アプリと接続", app() + `<div class="opt">${icon("open")}${text("接続先", esc(location.host))}</div>`) +
       sec("このスマホに残した記録", `<button class="opt" data-set="forget">${icon("trash")}${text("閲覧の記録を消す", "最近開いたファイルと、読みかけの位置。PCのファイルは消えません。")}</button>`) + `<div class="fill b"></div>`;
   },

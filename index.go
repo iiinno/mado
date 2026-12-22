@@ -1,12 +1,12 @@
 package main
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +28,8 @@ type Snapshot struct {
 	dirs    []string
 	lowDirs []string
 	entries []Entry
+	within  []string         // dirs と同じ並びで、そのフォルダが入っているプロジェクト。置き場そのものなら空
+	fresh   map[string]int64 // プロジェクトの中で最後にファイルが変わった時刻
 	started time.Time
 	took    time.Duration
 }
@@ -38,6 +40,7 @@ type Index struct {
 	fence *Fence
 	roots []string
 	skip  map[string]bool
+	homes []string // プロジェクトの置き場。この直下の1つずつを、ひとまとまりとして扱う。長い順
 
 	mu   sync.Mutex
 	cond *sync.Cond
@@ -45,8 +48,10 @@ type Index struct {
 	busy bool
 }
 
-func newIndex(f *Fence, roots, skip []string) *Index {
+func newIndex(f *Fence, roots, skip []string, projects string) *Index {
 	ix := &Index{fence: f, roots: roots, skip: map[string]bool{}, snap: &Snapshot{}}
+	ix.homes = slices.Concat([]string{projects}, f.hidden, f.roots, roots)
+	slices.SortFunc(ix.homes, func(a, b string) int { return len(b) - len(a) })
 	ix.cond = sync.NewCond(&ix.mu)
 	for _, s := range skip {
 		ix.skip[s] = true
@@ -114,8 +119,42 @@ func (ix *Index) scan() *Snapshot {
 	}
 	wg.Wait()
 	s.entries = slices.Clip(s.entries)
+	s.within, s.fresh = make([]string, len(s.dirs)), map[string]int64{}
+	for i, d := range s.dirs {
+		s.within[i] = ix.project(d)
+	}
+	for i := range s.entries {
+		if e := &s.entries[i]; !e.isDir && !generated(e.name) {
+			g := s.project(e)
+			s.fresh[g] = max(s.fresh[g], e.mtime)
+		}
+	}
 	s.took = time.Since(s.started)
 	return s
+}
+
+// project は、フォルダが入っているプロジェクトを返す。置き場そのものなら空を返す。
+func (ix *Index) project(dir string) string {
+	for _, h := range ix.homes {
+		if dir == h {
+			return ""
+		}
+		if rest, ok := strings.CutPrefix(dir, h+"/"); ok {
+			name, _, _ := strings.Cut(rest, "/")
+			return h + "/" + name
+		}
+	}
+	return ""
+}
+
+func (s *Snapshot) project(e *Entry) string {
+	switch in := s.within[e.dir]; {
+	case in != "":
+		return in
+	case e.isDir:
+		return s.path(e)
+	}
+	return s.dirs[e.dir]
 }
 
 // readDir は1つのフォルダを読む。dir は検査済みなので、ここでは直下の名前だけを調べる。
@@ -233,11 +272,77 @@ func (s *Snapshot) Recent(want func(Kind) bool, limit, perDir int) []Hit {
 	return hits
 }
 
-// Search は空白区切りの語をすべて含むものを返す。名前での一致を、フォルダ名での一致より上に置く。
-func (s *Snapshot) Search(q string, limit int) []Hit {
+// Group は、検索で見つかったものをプロジェクトごとにまとめたもの。
+type Group struct {
+	Path  string `json:"p"`
+	Total int    `json:"n"`
+	Hits  []Hit  `json:"ls"`
+}
+
+const (
+	maxGroups = 12
+	maxHits   = 20 // 1つのまとまりから送る数
+)
+
+// score は、名前がどれだけ語に合うかを点にする。合わなければ0。名前での一致を、フォルダ名での一致より上に置く。
+func (s *Snapshot) score(e *Entry, terms []string, now int64) int {
+	score, inName := 0, false
+	for _, t := range terms {
+		at := strings.Index(e.lower, t)
+		switch {
+		case e.lower == t:
+			score += 400
+		case at == 0 && !e.isDir && strings.LastIndexByte(e.lower, '.') == len(t): // 拡張子を除いて同じ
+			score += 380
+		case at == 0:
+			score += 200
+		case at > 0:
+			score += 120
+		case strings.Contains(s.lowDirs[e.dir], t):
+			score += 20
+			continue
+		default:
+			return 0
+		}
+		inName = true
+	}
+	if !inName {
+		return 0
+	}
+	switch root := e.isDir && s.within[e.dir] == ""; {
+	case root: // プロジェクトそのもの
+		score += 90
+	case e.isDir: // 「main」のようなどこにでもあるフォルダで、ファイルを埋もれさせない
+		score -= 20
+		if slices.Contains(terms, e.lower) {
+			score -= 100
+		}
+	case generated(e.name) || kindOf(e.name) == KOther:
+		score -= 150
+	default:
+		score += recent(now-e.mtime, 90, 60, 25)
+	}
+	return max(1, score-min(60, len(s.dirs[e.dir])/4))
+}
+
+func recent(age int64, day, week, season int) int {
+	switch {
+	case age < 24*3600e3:
+		return day
+	case age < 7*24*3600e3:
+		return week
+	case age < 60*24*3600e3:
+		return season
+	}
+	return 0
+}
+
+// Search は空白区切りの語をすべて含むものを、プロジェクトごとにまとめて返す。
+// 最近変わったプロジェクトを上に置き、here を開いているときは、そのプロジェクトをさらに優先する。
+func (s *Snapshot) Search(q, here string) []Group {
 	terms := strings.Fields(strings.ToLower(q))
 	if len(terms) == 0 {
-		return []Hit{}
+		return []Group{}
 	}
 	type scored struct {
 		e     *Entry
@@ -248,65 +353,44 @@ func (s *Snapshot) Search(q string, limit int) []Hit {
 	parts := make([][]scored, workers)
 	var wg sync.WaitGroup
 	for w := range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			lo, hi := len(s.entries)*w/workers, len(s.entries)*(w+1)/workers
-		next:
-			for i := lo; i < hi; i++ {
-				e := &s.entries[i]
-				score, inName := 0, 0
-				for _, t := range terms {
-					switch at := strings.Index(e.lower, t); {
-					case e.lower == t:
-						score += 400
-						inName++
-					case at == 0:
-						score += 200
-						inName++
-					case at > 0:
-						score += 120
-						inName++
-					case strings.Contains(s.lowDirs[e.dir], t):
-						score += 20
-					default:
-						continue next
-					}
+		wg.Go(func() {
+			for i := len(s.entries) * w / workers; i < len(s.entries)*(w+1)/workers; i++ {
+				if n := s.score(&s.entries[i], terms, now); n > 0 {
+					parts[w] = append(parts[w], scored{&s.entries[i], n})
 				}
-				if inName == 0 {
-					continue
-				}
-				switch age := now - e.mtime; {
-				case age < 24*3600e3:
-					score += 90
-				case age < 7*24*3600e3:
-					score += 60
-				case age < 60*24*3600e3:
-					score += 25
-				}
-				if e.isDir {
-					score += 40
-				} else if generated(e.name) || kindOf(e.name) == KOther {
-					score -= 60
-				}
-				score -= min(60, len(s.dirs[e.dir])/4)
-				parts[w] = append(parts[w], scored{e, score})
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	all := slices.Concat(parts...)
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].score != all[j].score {
-			return all[i].score > all[j].score
+	slices.SortFunc(all, func(a, b scored) int { return cmp.Or(b.score-a.score, cmp.Compare(b.e.mtime, a.e.mtime)) })
+
+	groups, rank := []Group{}, map[string]int{}
+	at := map[string]int{}
+	for _, a := range all {
+		p := s.project(a.e)
+		i, ok := at[p]
+		if !ok {
+			i = len(groups)
+			at[p] = i
+			groups = append(groups, Group{Path: p, Hits: []Hit{}})
+			rank[p] = a.score + recent(now-s.fresh[p], 200, 140, 60)
 		}
-		return all[i].e.mtime > all[j].e.mtime
-	})
-	hits := make([]Hit, 0, limit)
-	for _, a := range all[:min(limit, len(all))] {
-		hits = append(hits, s.hit(a.e))
+		if groups[i].Total++; groups[i].Total <= maxHits {
+			groups[i].Hits = append(groups[i].Hits, s.hit(a.e))
+		}
 	}
-	return hits
+	mine := "" // 開いているファイルが入っているもの。置き場より、その中のプロジェクトを選ぶ
+	for p := range rank {
+		if len(p) > len(mine) && strings.HasPrefix(here+"/", p+"/") {
+			mine = p
+		}
+	}
+	rank[mine] += 250
+	slices.SortStableFunc(groups, func(a, b Group) int {
+		return cmp.Or(rank[b.Path]-rank[a.Path], cmp.Compare(s.fresh[b.Path], s.fresh[a.Path]))
+	})
+	return groups[:min(maxGroups, len(groups))]
 }
 
 // FindNote は Obsidian 形式の [[名前]] の行き先を探し、from に最も近いものを返す。

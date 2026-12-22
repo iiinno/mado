@@ -2,6 +2,7 @@ package main
 
 import (
 	"html"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -75,6 +76,32 @@ func tokenLines(src string, lexer chroma.Lexer) [][]chroma.Token {
 	return out
 }
 
+const hangBase = 2 // 折り返した続きを、行の頭からずらす文字数
+
+// hang は、折り返した続きを始める桁を返す。字下げの位置にそろえ、続きだと分かるように少しずらす。
+// 狭い画面で文字の幅が残るように、上限を置く。
+func hang(line []chroma.Token) int {
+	n := 0
+indent:
+	for _, t := range line {
+		for _, c := range t.Value {
+			switch c {
+			case ' ':
+				n++
+			case '\t':
+				n = n/4*4 + 4
+			default:
+				break indent
+			}
+		}
+	}
+	n = min(n, 14) + hangBase
+	if slices.ContainsFunc(line, func(t chroma.Token) bool { return strings.Contains(t.Value, "\t") }) { // タブの止まる位置は左端から数える。ずらす幅も4の倍数にすると、字下げが崩れない
+		n = (n + 3) / 4 * 4
+	}
+	return n
+}
+
 // codeHTML は行番号付きの全画面表示用。80行ごとに区切り、ブラウザが見える範囲だけを描けるようにする。
 func codeHTML(src, name string, first int) (string, int) {
 	lines := tokenLines(src, lexers.Match(name))
@@ -91,6 +118,9 @@ func codeHTML(src, name string, first int) (string, int) {
 		b.WriteString(`<div class="l"`)
 		if first > 0 {
 			b.WriteString(` data-n="` + strconv.Itoa(first+i) + `"`)
+		}
+		if h := hang(l); h != hangBase {
+			b.WriteString(` style="--h:` + strconv.Itoa(h) + `"`)
 		}
 		b.WriteString(`>`)
 		mark := b.Len()
@@ -113,13 +143,20 @@ func snippetHTML(src, lang string) string {
 		lexer = lexers.Get(lang)
 	}
 	var b strings.Builder
-	for i, l := range tokenLines(src, lexer) {
-		if i > 0 {
-			b.WriteByte('\n')
+	lines := tokenLines(src, lexer)
+	for i, l := range lines {
+		b.WriteString(`<span class="ln"`)
+		if h := hang(l); h != hangBase {
+			b.WriteString(` style="--h:` + strconv.Itoa(h) + `"`)
 		}
+		b.WriteByte('>')
 		for _, t := range l {
 			writeToken(&b, t)
 		}
+		if i < len(lines)-1 {
+			b.WriteByte('\n') // 行の中に入れる。外に置くと、折り返すときに空の行になる
+		}
+		b.WriteString("</span>")
 	}
 	return b.String()
 }

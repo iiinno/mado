@@ -375,7 +375,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	} else {
 		go s.index.Since(time.Now().Add(-20 * time.Second))
 	}
-	out := map[string]any{"hits": snap.Search(strings.ReplaceAll(q, "/", " "), 60)}
+	out := map[string]any{"groups": snap.Search(strings.ReplaceAll(q, "/", " "), r.URL.Query().Get("at"))}
 	if port, rest, ok := splitLocal(strings.Trim(strings.TrimSpace(q), "`\"'<>()「」")); ok {
 		out["server"] = localLink(port, rest)
 	}

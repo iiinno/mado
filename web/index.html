@@ -75,6 +75,7 @@
     <button id="b-pill"><svg><use href="#i-search"/></svg><span id="pill"></span></button>
     <button class="ib" id="b-more" aria-label="設定"><svg><use href="#i-gear"/></svg></button>
   </div>
+  <button id="sec" data-act="toc" tabindex="-1" aria-hidden="true"><span></span></button>
   <button id="b-fab" hidden><svg><use href="#i-toc"/></svg></button>
 </nav>
 <form id="find" role="search" hidden>
@@ -94,6 +95,7 @@
 </dialog>
 <dialog id="zoom" aria-label="図の拡大"><div class="paper"></div><button class="ib" data-close aria-label="閉じる"><svg><use href="#i-close"/></svg></button></dialog>
 <dialog id="sheet"><div class="scrim"></div><div class="panel"><div class="grip"></div><div class="inner"></div></div></dialog>
-<div id="toast" role="status"></div>
+<dialog id="hold" aria-label="のぞき見" tabindex="-1"><div class="scrim"></div><div class="frame"></div><div class="under"><div class="hint" data-held aria-live="polite"></div></div></dialog>
+<div id="toast" role="status" popover="manual"></div>
 </body>
 </html>

@@ -102,7 +102,7 @@ func serve(dir string, c *Config, home string) error {
 		time.Sleep(3 * time.Second)
 	}
 	fence := newFence(dir, c, home)
-	s := &Server{servers: newServers(fence, c.Servers, filepath.Join(data, "servers.json"), askPorts), fence: fence, names: Names{home, c.Projects}, app: filepath.Join(dir, "dist", "mado.apk"), index: newIndex(fence, c.Index, c.Skip), places: c.Places, key: key, data: data, thumbs: make(chan struct{}, 4)}
+	s := &Server{servers: newServers(fence, c.Servers, filepath.Join(data, "servers.json"), askPorts), fence: fence, names: Names{home, c.Projects}, app: filepath.Join(dir, "dist", "mado.apk"), index: newIndex(fence, c.Index, c.Skip, c.Projects), places: c.Places, key: key, data: data, thumbs: make(chan struct{}, 4)}
 	web, err := fs.Sub(embedded, "web")
 	if err != nil {
 		return err

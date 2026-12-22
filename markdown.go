@@ -260,7 +260,8 @@ func (r noteResolver) ResolveWikilink(n *wikilink.Node) ([]byte, error) {
 var sanitizer = func() *bluemonday.Policy {
 	p := bluemonday.UGCPolicy()
 	// class と data- を自由に許すと、文書がこのアプリの画面や操作になりすませる。
-	p.AllowAttrs("class").Matching(regexp.MustCompile(`^(code|chart|front|math( display)?|alert \w+|footnote[\w-]*|[cksnfta]|ins|del)$`)).Globally()
+	p.AllowAttrs("class").Matching(regexp.MustCompile(`^(code|chart|front|math( display)?|alert \w+|footnote[\w-]*|[cksnfta]|ins|del|ln)$`)).Globally()
+	p.AllowAttrs("style").Matching(regexp.MustCompile(`^--h:\d{1,2}$`)).OnElements("span") // 折り返した続きの桁だけ
 	p.AllowAttrs("data-title").OnElements("blockquote")
 	p.AllowAttrs("data-lang").Matching(regexp.MustCompile(`^[\w+#.-]{1,20}$`)).OnElements("div")
 	p.AllowAttrs("align").Globally()

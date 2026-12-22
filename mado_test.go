@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -55,7 +57,7 @@ func setup(t *testing.T) (home string, srv *Server, h http.Handler) {
 		}
 	}
 	f := &Fence{home: home, roots: []string{home}, hidden: []string{home + "/.t3/scratch"}, blocks: []string{home + "/data"}}
-	srv = &Server{servers: newServers(f, []int{8601, 8602}, home+"/servers.json", func() ([]Port, error) { return nil, nil }), fence: f, names: Names{home, home + "/p"}, index: newIndex(f, []string{home, home + "/.t3/scratch"}, []string{"node_modules"}), key: make([]byte, 32), data: home + "/data", thumbs: make(chan struct{}, 1)}
+	srv = &Server{servers: newServers(f, []int{8601, 8602}, home+"/servers.json", func() ([]Port, error) { return nil, nil }), fence: f, names: Names{home, home + "/p"}, index: newIndex(f, []string{home, home + "/.t3/scratch"}, []string{"node_modules"}, home+"/p"), key: make([]byte, 32), data: home + "/data", thumbs: make(chan struct{}, 1)}
 	web, _ := fs.Sub(embedded, "web")
 	if err := srv.prepareWeb(web); err != nil {
 		t.Fatal(err)
@@ -144,8 +146,8 @@ func TestFence(t *testing.T) {
 			}
 		}
 	}
-	for _, hit := range s.index.Since(time.Now()).Search("id_ed25519", 9) {
-		t.Errorf("検索に秘密のファイルが出た: %s", hit.Path)
+	if got := s.index.Since(time.Now()).Search("id_ed25519", ""); len(got) > 0 {
+		t.Errorf("検索に秘密のファイルが出た: %+v", got)
 	}
 	if body := get(h, "/api/doc?p="+url.QueryEscape(home)).Body.String(); strings.Contains(body, ".ssh") {
 		t.Error("一覧に .ssh が出た")
@@ -178,7 +180,7 @@ func TestMarkdownPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := `<a href="/sub/b.go`
-	for _, good := range []string{link + `:12"`, link + `"`, "<dt>tags</dt><dd>a</dd><dd>b</dd>", `<div class="tbl"><div class="sc"><table>`, `<div class="code" data-lang="go">`} {
+	for _, good := range []string{link + `:12"`, link + `"`, "<dt>tags</dt><dd>a</dd><dd>b</dd>", `<div class="tbl"><div class="sc"><table>`, `<div class="code" data-lang="go">`, `<pre><code><span class="ln">`} {
 		if !strings.Contains(d.HTML, good) {
 			t.Errorf("%q がない: %s", good, d.HTML)
 		}
@@ -583,5 +585,60 @@ func TestLocalURL(t *testing.T) {
 		if a, ok := parseAddr(in); !ok || a.String() != want {
 			t.Errorf("%s → %s、期待は %s", in, a, want)
 		}
+	}
+}
+
+// 検索はプロジェクトごとにまとまり、最近変わったものとファイルが上に来る
+func TestSearchGroups(t *testing.T) {
+	home := t.TempDir()
+	old, now := time.Now().AddDate(-1, 0, 0), time.Now()
+	for p, at := range map[string]time.Time{
+		"p/new/main.go": old, "p/new/src/main/Main.kt": old, "p/new/readme.md": now, "p/old/main.go": old, "p/old/main/x.go": old,
+		"p/main.txt": old, "docs/main/a.md": old, "wt/repo/t1/main.go": old,
+	} {
+		write(t, home+"/"+p, "x")
+		os.Chtimes(home+"/"+p, at, at)
+	}
+	f := &Fence{home: home, roots: []string{home}, hidden: []string{home + "/wt"}}
+	s := newIndex(f, []string{home}, nil, home+"/p").Since(time.Now())
+	list := func(q, here string) (out []string) {
+		for _, g := range s.Search(q, here) {
+			out = append(out, strings.TrimPrefix(g.Path, home+"/")+":"+strings.TrimPrefix(g.Hits[0].Path, g.Path))
+		}
+		return out
+	}
+	got := list("main", "")
+	if len(got) != 5 || got[0] != "p/new:/main.go" || !slices.Contains(got, "p:/main.txt") || !slices.Contains(got, "wt/repo:/t1/main.go") || !slices.Contains(got, "docs:/main") {
+		t.Errorf("まとまり: %v", got)
+	}
+	if got := list("main", home+"/p/old/x.go"); got[0] != "p/old:/main.go" {
+		t.Errorf("開いているプロジェクト: %v", got)
+	}
+	if got := list("old", ""); len(got) != 1 || got[0] != "p/old:" {
+		t.Errorf("プロジェクトの名前: %v", got)
+	}
+	if n := s.Search("main", "")[0].Total; n != 3 {
+		t.Errorf("件数 %d", n)
+	}
+}
+
+// 折り返した続きは字下げにそろい、写したときの文字は元のまま
+func TestHang(t *testing.T) {
+	code, _ := codeHTML("a\n    b\n\t\tc\n"+strings.Repeat(" ", 40)+"d\nx\ty\n", "a.txt", 1)
+	var got []string
+	for _, l := range strings.Split(code, `<div class="l"`)[1:] {
+		_, h, _ := strings.Cut(l[:strings.IndexByte(l, '>')], "--h:")
+		got = append(got, strings.Trim(h, `"`))
+	}
+	if want := []string{"", "6", "12", "16", "4"}; !slices.Equal(got, want) {
+		t.Errorf("ずらす幅 %q、期待は %q", got, want)
+	}
+	if got, _, _ := renderMarkdown([]byte("```\n    a\n```\n\n<span style=\"--h:6;color:red\">x</span>"), links{}); !strings.Contains(got, `<span class="ln" style="--h:6">    a`) || strings.Contains(got, "red") {
+		t.Errorf("文書の中のコード: %s", got)
+	}
+	src := "if a {\n\n\tb()\n}"
+	text := regexp.MustCompile("<[^>]*>").ReplaceAllString(snippetHTML(src, "go"), "")
+	if text != src {
+		t.Errorf("元の文字が変わった: %q", text)
 	}
 }

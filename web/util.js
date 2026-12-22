@@ -53,7 +53,9 @@ export function bytes(n) {
 }
 let toastTimer;
 export function toast(msg) {
-  const t = $("#toast"); t.textContent = msg; t.classList.add("on");
+  const t = $("#toast"); t.textContent = msg;
+  if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); // 検索やのぞき見の上にも出す
+  t.classList.add("on");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 1800);
 }
 

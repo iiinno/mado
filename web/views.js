@@ -7,19 +7,26 @@ let NAMES = store.get("home", {}).names || {};
 export const placeName = (p) => NAMES[p];
 export const short = (p) => NAMES[p] ? NAMES[p] : p === HOME ? "ホーム" : p.startsWith(HOME + "/") ? p.slice(HOME.length + 1) : p;
 
-export const pref = Object.assign({ theme: "", sort: "name", wrap: false, zoom: 1, dots: false, grid: {} }, store.get("pref", {}));
+export const pref = Object.assign({ theme: "", sort: "name", fold: true, zoom: 1, dots: false, grid: {} }, store.get("pref", {}));
 export function setPref(k, v) { pref[k] = v; store.set("pref", pref); applyPref(); }
 export const applyPref = () => { const st = document.documentElement.style; st.setProperty("--zoom", pref.zoom); st.colorScheme = pref.theme; };
 export const night = matchMedia("(prefers-color-scheme: dark)");
 export const isDark = () => (pref.theme ? pref.theme === "dark" : night.matches);
 
 // class="b" は、一覧が割れるときに1枚ずつ動く帯。すき間なく並び、背景を持つ
-export function row(e, { where = false, terms = [] } = {}) {
+export function row(e, { where = false, within = "", terms = [] } = {}) {
   const n = base(e.p), at = terms.map((t) => [n.toLowerCase().indexOf(t), t.length]).find(([i]) => i >= 0);
   const name = at ? esc(n.slice(0, at[0])) + "<mark>" + esc(n.slice(at[0], at[0] + at[1])) + "</mark>" + esc(n.slice(at[0] + at[1])) : esc(n);
   const pic = e.k === "image" ? `<img class="th" src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async">` : badge(e.k);
-  const sub = where ? `${ago(e.t)} · ${esc(short(dirname(e.p)))}` : e.k === "dir" ? ago(e.t) : `${ago(e.t)} · ${bytes(e.s)}`;
+  const sub = within ? `${ago(e.t)} · ${esc(inside(within, dirname(e.p)))}` : where ? `${ago(e.t)} · ${esc(short(dirname(e.p)))}` : e.k === "dir" ? ago(e.t) : `${ago(e.t)} · ${bytes(e.s)}`;
   return `<a class="row b${n[0] === "." ? " dot" : ""}" href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="${e.k}">${pic}<span><b>${name}</b><small>${sub}</small></span></a>`;
+}
+// プロジェクトの中での場所。長いときは、見分けの付く末尾を残して途中を省く
+function inside(root, dir) {
+  if (dir.length <= root.length) return dir === root ? "一番上" : short(dir);
+  const [first, ...rest] = dir.slice(root.length + 1).split("/"); let n = rest.length;
+  while (n > 1 && [first, ...rest.slice(-n)].join("/").length > 28) n--;
+  return [first, ...(n < rest.length ? ["…"] : []), ...(n ? rest.slice(-n) : [])].join("/");
 }
 export function crumbs(p) {
   const root = p === HOME || p.startsWith(HOME + "/") ? HOME : "";
@@ -185,7 +192,7 @@ export const views = {
   code(s, d) {
     const old = s.drawn && !d.chunk ? new Set($$(".l", s.el).map((l) => l.innerHTML)) : null, x = $(".src", s.el)?.scrollLeft || 0;
     s.body.innerHTML = head(d) + (d.chunk ? `<div class="src wrap"><button class="load" data-prev hidden>前の部分を読む</button><div data-body></div><button class="load" data-next>続きを読む</button></div>`
-      : `<div class="src${pref.wrap || d.k === "text" ? " wrap" : ""}">${d.html}</div>`);
+      : `<div class="src${pref.fold || d.k === "text" ? " wrap" : ""}">${d.html}</div>`);
     endCrumbs(s); s.drawn = true;
     if (d.chunk) return stream(s, d);
     if (x) $(".src", s.el).scrollLeft = x;
@@ -263,9 +270,11 @@ const MARKS = { note: "info", info: "info", tip: "tip", important: "info", warni
 const press = (name, ic, label, on) => `<button class="ib" data-${name}${on == null ? "" : ` aria-pressed="${on}"`} aria-label="${label}">${icon(ic)}</button>`;
 function dress(roots) {
   for (const el of pick(roots, ".code")) {
-    const lang = el.dataset.lang || "", n = $("code", el).textContent.trimEnd().split("\n").length;
-    el.insertAdjacentHTML("afterbegin", `<div class="tools"><span>${esc(LANG[lang] || lang || "コード")}</span>${press("wrap", "wrap", "折り返し", pref.wrap)}${press("copy", "copy", "コードをコピー")}</div>`);
-    $("pre", el).classList.toggle("wrap", pref.wrap);
+    const lang = el.dataset.lang || "", text = $("code", el).textContent, n = text.trimEnd().split("\n").length;
+    // 罫線で描いた図は、折り返すと形が崩れる。横に動かして見る
+    const art = /[\u2500-\u257f]|^\s*\+[-=+]{3,}/m.test(text), fold = pref.fold && !art; if (art) el.dataset.art = "";
+    el.insertAdjacentHTML("afterbegin", `<div class="tools"><span>${esc(LANG[lang] || lang || "コード")}</span>${press("wrap", "wrap", "折り返し", fold)}${press("copy", "copy", "コードをコピー")}</div>`);
+    $("pre", el).classList.toggle("wrap", fold);
     if (n > 28) { el.classList.add("long"); el.insertAdjacentHTML("beforeend", `<button class="all" data-all>すべて表示(${n}行)</button>`); }
   }
   const tables = pick(roots, ".tbl").map((el) => [el, $(".sc", el)]).filter(([, sc]) => sc.scrollWidth > sc.clientWidth + 2);
