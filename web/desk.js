@@ -70,14 +70,27 @@ function drawCard(s, c) {
   s.el.scrollTop = y; $("textarea", s.el)?.addEventListener("input", () => { ready(s); keep(s); }); ready(s);
 }
 const answerText = (a) => [a.pick?.length && a.pick.join("、"), a.text, a.sent !== undefined && JSON.stringify(a.sent, null, 1)].filter(Boolean).join("\n");
-const ready = (s) => { const t = $("[data-told]", s.el), c = desk.ask(ai.key(s)); if (t) t.textContent = s.picked.size ? `選んだ案: ${[...s.picked].join("、")}` : c?.items?.length ? (c.many ? "案をいくつでも選ぶか、ことばで答えてください" : "案を1つ選ぶか、ことばで答えてください") : ""; const b = $('[data-act="send"]', s.el); if (b) b.disabled = s.sending || !s.picked.size && !$("textarea", s.el).value.trim(); };
+// ボタンと欄は、送っているかどうかに合わせる。途中で描き直されても、同じ姿になる
+const ready = (s) => { const t = $("[data-told]", s.el), c = desk.ask(ai.key(s)); if (t) t.textContent = s.picked.size ? `選んだ案: ${[...s.picked].join("、")}` : c?.items?.length ? (c.many ? "案をいくつでも選ぶか、ことばで答えてください" : "案を1つ選ぶか、ことばで答えてください") : ""; const b = $('[data-act="send"]', s.el); if (!b) return;
+  const box = $("textarea", s.el), busy = !!s.sending; box.readOnly = busy; b.disabled = busy || !s.picked.size && !box.value.trim();
+  $("span", b).textContent = busy ? "送っています" : s.lost ? "もう一度送る" : "AIに送る"; $(".sent", s.el).textContent = busy ? "" : s.lost || "";
+};
 
 export const ai = {
   key: (s) => s.key.slice(4),
-  put: draft,
+  // 知らせの上で書いた答えを、書きかけに足す。アプリで先に書いてあった分は消さない
+  carry(id, text, pick) {
+    const old = drafts()[id], had = old?.text || "";
+    draft(id, { text: !text || had.includes(text) ? had : had ? had + "\n" + text : text, pick: pick.length ? pick : old?.pick || [] });
+  },
+  // 開いたままの質問の画面に、足した書きかけを出す
+  refill(s) {
+    const left = drafts()[this.key(s)], box = $("textarea", s.el); if (!left || !box) return;
+    s.picked = new Set(left.pick); box.value = left.text; for (const b of $$("[data-pick]", s.el)) b.setAttribute("aria-checked", s.picked.has(b.dataset.pick)); ready(s);
+  },
   name(s) { const id = this.key(s); return desk.ask(id)?.text || "AIから"; },
   async load(s) {
-    if (!now.now) { now = await api("/api/desk"); store.set("desk", now); }
+    const id = this.key(s); if (!now.now || id && !desk.ask(id)) { now = await api("/api/desk"); store.set("desk", now); } // 手元の写しにないだけなら、PCに確かめる
     await this.draw(s);
   },
   async draw(s) {
@@ -99,18 +112,21 @@ export const ai = {
   choose(s, path) { const it = desk.ask(this.key(s))?.items.find((x) => x.p === path); if (it && !s.picked.has(it.name)) this.pick(s, null, it.name); const el = $('[data-act="send"]', s.el); s.el.scrollTop = s.el.scrollHeight; if (el) flash(el, "ping"); },
   async send(s) {
     if (s.sending) return;
-    const id = this.key(s), c = desk.ask(id), b = $('[data-act="send"]', s.el), box = $("textarea", s.el), note = $(".sent", s.el), text = box.value.trim(), pick = [...s.picked];
-    s.sending = b.disabled = box.readOnly = true; $("span", b).textContent = "送っています"; note.textContent = "";
-    const back = () => { s.sending = b.disabled = box.readOnly = false; };
+    const id = this.key(s), c = desk.ask(id), text = $("textarea", s.el).value.trim(), pick = [...s.picked];
+    s.sending = true; s.lost = ""; ready(s);
     try {
       const { heard } = await post("/api/answer", { id, pick, text }); tick("firm"); s.redo = s.sending = false; draft(id);
-      c.answer = { pick, text, told: heard }; if (s.dead) return toast(heard ? "答えはAIに伝わりました" : "答えを送りました。AIはいま待っていません"); $("textarea", s.el)?.remove(); drawCard(s, c);
+      c.answer = { pick, text, told: heard };
+      if (!s.live) toast(heard ? "答えはAIに伝わりました" : "答えを送りました。AIはいま待っていません"); // ほかの画面へ進んだ後
+      if (s.dead) return;
+      $("textarea", s.el)?.remove(); drawCard(s, c);
       if (!reduced()) $(".state", s.el)?.animate([{ scale: 0.9, opacity: 0 }, { scale: 1, opacity: 1 }], spring(380, 0.7));
       s.el.scrollTo({ top: 0, behavior: "smooth" });
     } catch (e) {
-      back(); $("span", b).textContent = "もう一度送る"; tick("firm");
-      if (s.dead) return toast("答えを送れませんでした。質問の画面に残してあります");
-      note.textContent = `送れませんでした。${away(e) ? "PCに接続できません。" : why(e)}書いた答えは、このスマホに残っています。`; note.scrollIntoView({ block: "center", behavior: "smooth" });
+      tick("firm"); s.sending = false; s.lost = `送れませんでした。${away(e) ? "PCに接続できません。" : why(e)}書いた答えは、このスマホに残っています。`;
+      if (!s.live) toast("答えを送れませんでした。質問の画面に残してあります");
+      if (s.dead) return;
+      ready(s); $(".sent", s.el)?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
   },
   redo(s) { s.redo = true; drawCard(s, desk.ask(this.key(s))); $("textarea", s.el)?.scrollIntoView({ block: "center", behavior: "smooth" }); },

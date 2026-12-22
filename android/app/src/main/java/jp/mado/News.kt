@@ -188,11 +188,15 @@ class Send : JobService() {
                 val body = JSONObject().put("id", id).put("text", p.extras.getString("text")).put("pick", JSONArray(listOfNotNull(p.extras.getString("pick"))))
                 val heard = JSONObject(Pc.use(c) { Pc.text(c, "/api/answer", body.toString()) }).getBoolean("heard")
                 Notes.sent(c, id, if (heard) null else "AIはいま待っていません。押すと、答えをAIアプリに渡せます")
-            } catch (e: Exception) { Notes.sent(c, id, "送れませんでした。押すと、書いた答えの続きから送れます", kept(p.extras)) } finally { jobFinished(p, false) }
+            } catch (e: Exception) { lost(c, p) } finally { jobFinished(p, false) }
         }
         return true
     }
-    override fun onStopJob(p: JobParameters) = false
+    override fun onStopJob(p: JobParameters): Boolean { lost(applicationContext, p); return false }
+    private fun lost(c: Context, p: JobParameters) {
+        Notes.replied = "" // アプリで答え直したら、この知らせも消す
+        Notes.sent(c, p.extras.getString("id")!!, "送れませんでした。押すと、書いた答えの続きから送れます", kept(p.extras))
+    }
 
     companion object {
         /** 書いた答えを持って開くための、URLの続き。#の後なので、PCには届かない。 */

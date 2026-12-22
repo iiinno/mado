@@ -690,3 +690,24 @@ func TestRecentSkipsNoise(t *testing.T) {
 		t.Errorf("変わったコードの名前: %+v", code)
 	}
 }
+
+// 1つのフォルダへまとめて書かれた写真は出し、あちこちへ一度に写されたものは出さない
+func TestRecentBursts(t *testing.T) {
+	home, srv, _ := setup(t)
+	now := time.Now().Truncate(time.Second)
+	for i := range 30 {
+		for _, p := range []string{fmt.Sprintf("p/a/photos/%02d.png", i), fmt.Sprintf("p/b/d%d/%02d.png", i%5, i)} {
+			write(t, filepath.Join(home, p), "x")
+			if err := os.Chtimes(filepath.Join(home, p), now, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got := map[string]int{}
+	for _, e := range srv.index.Since(now.Add(time.Second)).Recent(func(k Kind) bool { return k == KImage }, 500, 500) {
+		got[strings.Split(strings.TrimPrefix(e.Path, home+"/p/"), "/")[0]]++
+	}
+	if got["a"] != 30 || got["b"] != 0 {
+		t.Errorf("一度に書かれた画像: %v", got)
+	}
+}

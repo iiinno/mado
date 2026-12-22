@@ -38,7 +38,9 @@ var machineName = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-`)
 // アプリのアイコンを大きさ違いで書き出したもの。1つ直すたびに何枚もできる
 var appIcon = regexp.MustCompile(`(?i)^(icon|favicon|apple-touch-icon|android-chrome|maskable)[-_@.0-9x]*(maskable)?[-_@.0-9x]*\.(png|webp|ico|svg)$`)
 
-const bulk = 25 // 1秒にこれだけ書かれたら、人に見せるために作ったものではない
+// 1秒のうちに、これだけの数がこれだけのフォルダに散らばって書かれたら、写しとみなす。
+// 1つのフォルダに写真をまとめて置いたときや、AIが絵を何十枚も書き出したときは、当てはまらない。
+const bulk, spread = 25, 3
 
 func inBuilt(dir string) bool {
 	for part := range strings.SplitSeq(dir, "/") {
@@ -56,15 +58,27 @@ func (s *Snapshot) noise(cutoff int64) func(*Entry) bool {
 		skip[i] = inBuilt(d)
 	}
 	// 作業ツリーを作る、枝を切り替える、展開する、といった操作は、中身の古いファイルにも今の時刻を付ける。
-	// 1つのプロジェクトで同じ1秒に何十個も書かれていたら、作ったものではなく写したものとみなす。
+	// 1つのプロジェクトで、同じ1秒に何十個もあちこちへ書かれていたら、作ったものではなく写したものとみなす。
 	type second struct {
 		in string
 		at int64
 	}
-	wrote := map[second]int{}
+	type burst struct {
+		n    int
+		dirs [spread]int32 // 見つけた順に、違うフォルダを spread 個まで
+		k    int
+	}
+	wrote := map[second]burst{}
 	for i := range s.entries {
 		if e := &s.entries[i]; !e.isDir && e.mtime >= cutoff && !skip[e.dir] {
-			wrote[second{s.within[e.dir], e.mtime / 1000}]++
+			at := second{s.within[e.dir], e.mtime / 1000}
+			b := wrote[at]
+			b.n++
+			if b.k < spread && !slices.Contains(b.dirs[:b.k], e.dir) {
+				b.dirs[b.k] = e.dir
+				b.k++
+			}
+			wrote[at] = b
 		}
 	}
 	return func(e *Entry) bool {
@@ -72,7 +86,15 @@ func (s *Snapshot) noise(cutoff int64) func(*Entry) bool {
 			return true
 		}
 		in, at := s.within[e.dir], e.mtime/1000
-		return max(wrote[second{in, at - 1}], wrote[second{in, at}], wrote[second{in, at + 1}]) >= bulk
+		n, dirs := 0, map[int32]bool{} // 写し終えるまで1秒を越えることがあるので、前後も合わせて数える
+		for i := at - 1; i <= at+1; i++ {
+			b := wrote[second{in, i}]
+			n += b.n
+			for _, d := range b.dirs[:b.k] {
+				dirs[d] = true
+			}
+		}
+		return n >= bulk && len(dirs) >= spread
 	}
 }
 

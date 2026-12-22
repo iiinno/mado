@@ -36,7 +36,7 @@ function routeOf(url, source = false) {
 function carried(url) {
   const u = new URL(url, location.origin), id = u.pathname.match(/^\/ai\/([\w.:-]+)$/)?.[1], q = new URLSearchParams(u.hash.slice(1));
   if (!id || !(q.has("say") || q.has("pick"))) return url;
-  ai.put(id, { text: q.get("say") || "", pick: q.getAll("pick") }); return u.pathname;
+  ai.carry(id, q.get("say") || "", q.getAll("pick")); return u.pathname;
 }
 
 class Screen {
@@ -59,7 +59,7 @@ class Screen {
   }
   async load(y = 0) {
     const quiet = this.failed || (!this.key && this.shown), slow = quiet || this.held || this.peek ? [] : [setTimeout(() => this.waits(1), 300), setTimeout(() => this.waits(2), 8000)];
-    this.failed = false;
+    this.failed = false; clearTimeout(this.retry);
     try {
       if (this.kind === "settings") { this.loaded = true; this.lastY = this.el.scrollTop = y; return; }
       if (this.kind === "ai") { await ai.load(this); if (this.dead) return; this.loaded = true; this.lastY = this.el.scrollTop = y; if (this === top()) setBar(this, 0); return; }
@@ -93,18 +93,23 @@ class Screen {
   waits(n) { this.slow = n; syncBusy(); }
   fail(e) {
     if (!this.key && this.shown) return home.stale(this, true);
-    const lost = away(e) || !("status" in e) && /import|fetch/i.test(e.message), gone = e.status === 404 && this.kind !== "server", off = e.status === 404 && !gone, out = gone || (e.status === 403 && !!this.key);
+    const lost = away(e) || !("status" in e) && /import|fetch/i.test(e.message), gone = e.status === 404 && this.kind !== "server", off = e.status === 404 && !gone, out = gone || (e.status === 403 && !!this.key), far = e.status === 403 && /設定になっていない/.test(e.message); // 見せる範囲の外では、上のフォルダも開けない
     this.failed = !gone;
     // つながらないだけなら、間を少しずつあけて自分で読み直す
-    if (off || lost) { const t = setTimeout(() => this.live && document.visibilityState === "visible" && this.load(places[at]), off ? 2000 : Math.min(30000, 3000 * 2 ** (this.tries = (this.tries || 0) + 1) / 2)); this.whileLive(() => clearTimeout(t)); }
+    if (off || lost) this.later(off ? 2000 : Math.min(30000, 3000 * 2 ** (this.tries = (this.tries || 0) + 1) / 2));
     const say = why(e); if (this.told === say) return; this.told = say; this.drawn = false;
     // 見出しで起きたことを、本文で原因か次の手を言う
     const [head, text] = off ? ["サーバーが止まっています", "PCで動かすと、自動で開きます。"] : gone ? ["見つかりません", "移動したか、名前が変わったか、削除された可能性があります。"] : e.status === 403 ? ["表示できません", say] : lost ? ["PCに接続できません", (e.status ? e.message : AWAY) + "つながると、自動で開きます。"] : ["うまく表示できません", say];
-    this.body.innerHTML = (this.key ? (isFile(this.key) ? hero(this.key) : hero("", "", "localhost" + this.key)) : "") + `<div class="empty" role="alert"><h1>${head}</h1><p>${esc(text)}</p>
-      <button class="btn">${out ? "入っているフォルダを開く" : "もう一度読み込む"}</button><div class="starts"></div></div>`;
+    this.body.innerHTML = (this.key ? (isFile(this.key) ? hero(this.key) : hero("", "", this.kind === "ai" ? "AIから" : "localhost" + this.key)) : "") + `<div class="empty" role="alert"><h1>${head}</h1><p>${esc(text)}</p>
+      <button class="btn">${far ? "トップ画面へ" : out ? "入っているフォルダを開く" : "もう一度読み込む"}</button><div class="starts"></div></div>`;
     if (off) restart(this);
     this.body.classList.add("in");
-    $(".btn", this.el).onclick = () => { if (out && this.key) return up(); this.failed = false; this.told = ""; this.load(places[at]); };
+    $(".btn", this.el).onclick = () => { if (far) return up(""); if (out && this.key) return up(); this.failed = false; this.told = ""; this.load(places[at]); };
+  }
+  // 予約は画面ごとに1つ。先に開けたら取り消し、画面が隠れている間は、次に見えたときまで待つ
+  later(ms) {
+    const go = () => { if (!this.live || !this.failed) return; document.visibilityState === "visible" ? this.load(places[at]) : document.addEventListener("visibilitychange", go, { once: true }); };
+    clearTimeout(this.retry); this.retry = setTimeout(go, ms); this.whileLive(() => clearTimeout(this.retry));
   }
   // 開いた後にすること。隣から覗かせているうちは、履歴に残さない
   arrive() { if (this.doc && this.doc.k !== "dir") remember(this.doc); if (this.ask && this === top()) chip(this, "この案にする", () => decide(this), 0); }
@@ -123,7 +128,8 @@ class Screen {
   resume() {
     if (this.live) return;
     this.live = [];
-    if (this.kind === "ai") { this.whileLive(desk.watch(() => this.loaded && ai.draw(this).then(() => this === top() && setBar(this, 0), () => {}))); return; }
+    if (this.failed) this.later(0); // 離れている間は読み直さない。戻ってきたときに確かめる
+    if (this.kind === "ai") { ai.refill(this); this.whileLive(desk.watch(() => this.loaded && ai.draw(this).then(() => this === top() && setBar(this, 0), () => {}))); return; }
     if (!this.key) home.resume(this); else if (this.doc) this.watch();
     if (this.ask) this.arrive();
   }
@@ -524,7 +530,7 @@ const toolOf = (s) => (s.stream ? "tail" : s.doc?.toc?.length > 1 ? "toc" : ["md
 const fab = $("#b-fab"), tool = $("#b-tool"), reading = $("#b-read");
 function syncBar(s) {
   const t = toolOf(s); if (t !== (tool.dataset.act || "")) { tool.dataset.act = t; tool.classList.toggle("none", !t); if (t) { tool.innerHTML = icon(TOOLS[t][0]); tool.setAttribute("aria-label", TOOLS[t][1]); } }
-  const k = s.key ? "home" : "paste"; if (k === fab.dataset.act) return; if (fab.dataset.act) swapped = performance.now();
+  const k = s.key ? "home" : "paste"; if (k === fab.dataset.act) return; if (fab.dataset.act && !s.key) swapped = performance.now(); // 戻り切ったときだけ。開いた直後の「戻る」は、間違いに気づいた操作
   const had = !!fab.dataset.act; fab.dataset.act = k; fab.innerHTML = icon(k); fab.setAttribute("aria-label", s.key ? "トップ画面へ" : "コピーしたパスを開く");
   if (reduced()) return;
   had ? fab.firstChild.animate([{ scale: 0.4, rotate: "-90deg" }, { scale: 1, rotate: "0deg" }], spring(FAST.stiff, FAST.damp)) : fab.animate([{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }], spring(FAST.stiff, FAST.damp));
@@ -1028,7 +1034,7 @@ window.mado = {
   // 最初の画面では、枠の中がもう戻れないことを、動きがないことで知る。次の「戻る」はアプリを閉じる
   backInside(s) { s.stir = false; history.back(); setTimeout(() => { if (!s.stir && !s.dead) { s.deep = history.length; tell(); } }, 500); },
   // ほかのアプリのリンクから開いた画面では、「戻る」で元のアプリへ帰る
-  link(url) { hold.drop(); if (search.open) search.close(); if (sheetOpen()) closeSheet(); open(carried(url)); entry = at; tell(); },
+  link(url) { hold.drop(); if (search.open) search.close(); if (sheetOpen()) closeSheet(); const u = carried(url), s = top(); if (u !== url && s.key === routeOf(u).path) return ai.refill(s); open(u); entry = at; tell(); },
   // つながり直したとき。失敗していた画面を読み直し、見張りを始め直す
   online() { redrawCharts(); const s = top(); if (s.failed) s.load(places[at]); else if (!s.key) home.load(s).catch(() => {}); else if (s.doc && s.live) s.watch(); desk.again(); },
   tones(t) { if (JSON.stringify(t) === JSON.stringify(tones)) return; store.set("tones", (tones = t)); paint(); },

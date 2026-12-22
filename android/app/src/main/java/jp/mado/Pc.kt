@@ -8,6 +8,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** 画面の外から、PCのmadoと話す。 */
+/** PCには届いたが、断られた。理由は、そのまま見せられる文で届く。 */
+class Refused(why: String) : IOException(why)
+
 object Pc {
     private val main = Handler(Looper.getMainLooper())
 
@@ -31,7 +34,7 @@ object Pc {
             if (body != null) { requestMethod = "POST"; doOutput = true; setRequestProperty("Content-Type", "application/json"); setRequestProperty("X-Mado", "1") }
         }
         if (body != null) con.outputStream.use { it.write(body.toByteArray()) }
-        if (con.responseCode != 200) throw IOException(con.errorStream?.use { it.readBytes().decodeToString().trim() } ?: "${con.responseCode}")
+        if (con.responseCode != 200) throw Refused(con.errorStream?.use { it.readBytes().decodeToString().trim() } ?: "${con.responseCode}")
         return con.inputStream.use { it.readBytes().decodeToString() }
     }
 }

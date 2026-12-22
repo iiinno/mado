@@ -101,7 +101,7 @@ svg { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; s
 .meta { color: var(--text-2); font-size: var(--t-14); }
 h1, h2 { line-height: 1.4; text-wrap: balance; }
 /* 短い文は文節で折る。長い本文は、最後の行に1、2字だけを残さない */
-h1, h2, :is(.big, .ai, .tip, .pickb, .opt) b, .state p, :is(.opt, .tip) small, .sample, .empty p, .note, .places a, .themes button, .zoom span { word-break: auto-phrase; }
+h1, h2, :is(.big, .ai, .tip, .pickb, .opt) b, .state p, :is(.opt, .tip) small, .sample, .empty p, .note, .places a, .themes button, .zoom span, .btn, #toast { word-break: auto-phrase; }
 :is(.big, .ai, .tip, .pickb) b { text-wrap: balance; } .state p, :is(.opt, .tip) small, .sample, .note, .md :is(p, li, dd) { text-wrap: pretty; }
 .crumbs { display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--s-16)); padding: 0 var(--s-16); white-space: nowrap; font-size: var(--t-14); }
 .crumbs a { flex: none; display: inline-flex; align-items: center; min-height: 48px; padding: 0 var(--s-12); color: var(--text-2); text-decoration: none; border-radius: var(--full); transition: border-radius var(--fast); }
@@ -219,7 +219,7 @@ button.more { width: 100%; text-align: left; } .proj { margin: 0; padding: var(-
 .md a[data-p]:not(.pic) { text-decoration: none; color: var(--on-soft); background: var(--action-soft); border-radius: var(--r-8); display: inline-block; max-width: 100%; padding: .08em .5em .08em .35em; line-height: 1.5; overflow-wrap: anywhere; font-weight: 500; transition: border-radius var(--fast), background-color var(--fade); }
 .md :is(a[data-p]:not(.pic), .footnote-ref) { position: relative; } .md a[data-p]:not(.pic)::after { content: ""; position: absolute; inset: -8px 0; } .md .footnote-ref::after { content: ""; position: absolute; inset: -11px; } /* 見た目より広く押せる */
 .md a[data-p]:not(.pic):active { border-radius: var(--full); background: var(--pc); }
-.md a > svg { width: 1.1em; height: 1.1em; margin-right: .2em; vertical-align: -.2em; stroke-width: 2; } .md a[target] > svg { margin: 0 0 0 .05em; }
+.md a svg { width: 1.1em; height: 1.1em; margin-right: .2em; vertical-align: -.2em; stroke-width: 2; } .md a[target] svg { margin: 0 0 0 .05em; }
 .md code:has(> a), .md a code { background: none; padding: 0; color: inherit; } .md :is(h1, h2, h3, h4, h5, h6) a[data-p] { font-weight: inherit; }
 
 /* 確認の欄。3つ以上あれば、済んだ割合も示す */

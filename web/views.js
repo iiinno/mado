@@ -169,10 +169,11 @@ export const home = {
   },
   pick(s, g) {
     if (g === group) return;
-    const was = group, mark = () => { for (const x of $$("[data-g]", s.el)) x.setAttribute("aria-pressed", x.dataset.g === group); }, box = $(".works", s.el);
+    const mark = () => { for (const x of $$("[data-g]", s.el)) x.setAttribute("aria-pressed", x.dataset.g === group); }, box = $(".works", s.el);
     group = g; s.switched = true; mark(); $(".tops", s.el).classList.toggle("slim", !!g); box.setAttribute("aria-busy", "true");
     $('.seg [aria-pressed="true"]', s.el).scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
-    this.load(s, "").then(() => { if (g === group) box.removeAttribute("aria-busy"); return this.load(s); }).catch((e) => { toast(why(e)); if (g !== group) return; box.removeAttribute("aria-busy"); if (JSON.parse(s.shown)[0] !== g) { group = was; mark(); } });
+    this.load(s, "").then(() => { if (g === group) box.removeAttribute("aria-busy"); return this.load(s); }).catch((e) => { toast(why(e)); if (g !== group) return; box.removeAttribute("aria-busy"); const real = s.shown ? JSON.parse(s.shown)[0] : ""; if (real !== g) { group = real; mark(); $(".tops", s.el).classList.toggle("slim", !!real); } // 印は、いま出ている中身に合わせる
+      });
   },
 };
 export function flash(el, cls = "flash") {
@@ -219,7 +220,7 @@ export const views = {
   },
   html(s, d) {
     let f = $("iframe", s.el);
-    if (!d.view) { s.body.innerHTML = head({ ...d, note: "" }) + `<div class="empty"><h1>ビルドが必要なページです</h1><p>${esc(d.note)}</p><button class="btn" data-act="source">元の文字を表示</button></div>`; s.body.classList.add("in"); endCrumbs(s); return; }
+    if (!d.view) { s.body.innerHTML = head({ ...d, note: "" }) + `<div class="empty"><h1>ビルドが必要なページです</h1><p>${esc(d.note)}</p><button class="btn" data-act="source">整形せずに表示</button></div>`; s.body.classList.add("in"); endCrumbs(s); return; }
     // 更新されたとき。枠の中で別のページへ進んでいても、そのページを読み直し、読んでいた位置に戻す
     if (f) { s.errs = []; s.showErrs(); s.again = s.y || 0; f.contentWindow.postMessage({ mado: "reload" }, "*"); return; }
     s.body.innerHTML = strip(base(d.p)) + `<div class="pane"><iframe class="web" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock" src="${esc(d.view)}" title="${esc(base(d.p))}"></iframe></div>`;
@@ -395,7 +396,12 @@ function dress(roots) {
     const n = a.nextSibling, m = n?.nodeType === 3 && n.data.match(/^[、。，．,.:;!?)\]」』）】]+/); if (!m) continue;
     const s = document.createElement("span"); s.className = "nb"; n.data = n.data.slice(m[0].length); a.replaceWith(s); s.append(a, m[0]);
   }
-  for (const a of pick(roots, "a[target]")) if (!$("img", a)) a.insertAdjacentHTML("beforeend", icon("out"));
+  for (const a of pick(roots, "a[target]")) {
+    if ($("img", a)) continue;
+    const t = a.lastChild, s = document.createElement("span"); s.className = "nb"; s.innerHTML = icon("out");
+    if (t?.nodeType === 3 && t.data) { const c = t.data.length > 12 ? [...t.data].at(-1) : t.data; t.data = t.data.slice(0, -c.length); s.prepend(c); }
+    a.append(s);
+  }
   for (const ul of pick(roots, "ul, ol")) {
     const boxes = [...ul.children].map((li) => $(":scope > input, :scope > p > input", li)).filter(Boolean), done = boxes.filter((b) => b.checked).length;
     if (boxes.length > 2) ul.insertAdjacentHTML("afterbegin", `<li class="prog" style="--v:${done / boxes.length}"><i></i>${done} / ${boxes.length}</li>`);

@@ -98,7 +98,7 @@ class Files : DocumentsProvider() {
 
     private fun list(projection: Array<String>?, work: () -> List<Doc>): Cursor {
         val out = table(projection)
-        try { Pc.use(app, 30_000) { work() }.forEach { out.add(it) } } catch (e: Exception) { Log.w("mado", "一覧を読めません", e); out.extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "PCに接続できません。PCの電源が入っていて、スリープしていないか確かめてください。") } }
+        try { Pc.use(app, 30_000) { work() }.forEach { out.add(it) } } catch (e: Exception) { Log.w("mado", "一覧を読めません", e); out.extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, (e as? Refused)?.message ?: "PCに接続できません。PCの電源が入っていて、スリープしていないか確かめてください。") } }
         return out
     }
 
