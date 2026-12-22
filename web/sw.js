@@ -8,17 +8,19 @@ addEventListener("activate", (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== CACHE && k !== VENDOR) await caches.delete(k);
   await clients.claim();
 })()));
+// 残したものが壊れていて読めないときは、PCから読み直す
+const kept = (req, name) => caches.open(name).then((c) => c.match(req)).catch(() => null);
 addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin) return;
   if (e.request.mode === "navigate" && (u.pathname === "/" || u.pathname === "/share" || u.pathname.startsWith("/f/"))) {
-    e.respondWith(caches.match("/", { cacheName: CACHE }).then((r) => r || fetch(e.request)));
+    e.respondWith(kept("/", CACHE).then((r) => r || fetch(e.request)));
   } else if (u.pathname.startsWith(`/a/${BUILD}/`) || u.pathname.startsWith("/v/__VENDOR__/")) {
-    e.respondWith(caches.open(u.pathname[1] === "v" ? VENDOR : CACHE).then(async (c) => {
-      const hit = await c.match(e.request);
+    const name = u.pathname[1] === "v" ? VENDOR : CACHE;
+    e.respondWith(kept(e.request, name).then(async (hit) => {
       if (hit) return hit;
       const res = await fetch(e.request);
-      if (res.status === 200) c.put(e.request, res.clone());
+      if (res.status === 200) { const copy = res.clone(); e.waitUntil(caches.open(name).then((c) => c.put(e.request, copy)).catch(() => {})); }
       return res;
     }));
   }

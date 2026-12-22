@@ -13,7 +13,8 @@ export function mount(s, d, thumb) {
   const stage = $(".stage", s.el), rail = $(".rail", s.el), veil = $(".veil", s.el), count = $(".count", s.el), bar = $("#bar");
   const v0 = thumb?.currentSrc && new URL(thumb.currentSrc).searchParams.get("v");
   let list = [{ p: d.p, v: d.v || v0 || "" }], at = 0;
-  let W = innerWidth, H = innerHeight;
+  const deck = $("#deck"); // 状態バーの分だけ、画面の上端は下がる
+  let W = innerWidth, H = deck.clientHeight, T = deck.getBoundingClientRect().top;
   const room = () => H - (bar.classList.contains("away") ? 0 : bar.offsetHeight);
 
   // ---- 1枚分の枠。小さな絵をすぐ出し、本物が読めたら差し替える ----
@@ -98,7 +99,7 @@ export function mount(s, d, thumb) {
       if (!t?.width || !b.bw) return [[veil, (x) => ({ opacity: end.o * x })], [b.box, (x) => ({ transform: `translate(${end.x}px, ${mix(48, end.y, x)}px) scale(${end.z * mix(0.92, 1, x)})`, opacity: x })]];
       lift(tile);
       const k = Math.max(t.width / b.bw, t.height / b.bh), r = parseFloat(getComputedStyle(img).borderRadius) || 0;
-      const from = { x: t.left + t.width / 2 - W / 2, y: t.top + t.height / 2 - room() / 2 }, cx = (b.bw - t.width / k) / 2, cy = (b.bh - t.height / k) / 2;
+      const from = { x: t.left + t.width / 2 - W / 2, y: t.top - T + t.height / 2 - room() / 2 }, cx = (b.bw - t.width / k) / 2, cy = (b.bh - t.height / k) / 2;
       return [[b.box, (x) => ({
         transform: `translate(${mix(from.x, end.x, x)}px, ${mix(from.y, end.y, x)}px) scale(${mix(k, end.z, x)})`,
         clipPath: `inset(${Math.max(0, cy * (1 - x))}px ${Math.max(0, cx * (1 - x))}px round ${Math.max(0, (r / k) * (1 - x))}px)`,
@@ -117,13 +118,13 @@ export function mount(s, d, thumb) {
   const mid = () => { const [a, b] = [...pts.values()]; return b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) } : { ...a, d: 0 }; };
   const begin = () => { hold(); const m = mid(); g = { mode: pts.size > 1 ? "pinch" : g ? "pan" : "", m, st: { ...st }, lane: lane.value, sx: new Speed(), sy: new Speed(), far: false }; };
   stage.addEventListener("pointerdown", (e) => {
-    stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY - T });
     if (pts.size === 1) { g = null; lane.set(lane.value); }
     if (pts.size < 3) begin();
   });
   stage.addEventListener("pointermove", (e) => {
     if (!pts.has(e.pointerId) || !g || !cur().bw) return;
-    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY - T });
     const m = mid(), dx = m.x - g.m.x, dy = m.y - g.m.y;
     g.sx.add(m.x); g.sy.add(m.y);
     if (!g.mode) {
@@ -169,12 +170,12 @@ export function mount(s, d, thumb) {
       const now = performance.now();
       if (now - lastTap < 280) {
         clearTimeout(tapTimer); lastTap = 0;
-        ease(st.z > 1.01 ? { x: 0, y: 0, z: 1 } : clamp(zoomed(2.5, e.clientX, e.clientY)));
+        ease(st.z > 1.01 ? { x: 0, y: 0, z: 1 } : clamp(zoomed(2.5, e.clientX, e.clientY - T)));
       } else { lastTap = now; tapTimer = setTimeout(chrome, 280); lane.to(at, SNAP); }
     } else lane.to(at, SNAP);
   };
   stage.addEventListener("pointerup", end); stage.addEventListener("pointercancel", end);
-  stage.addEventListener("wheel", (e) => { e.preventDefault(); hold(); const z = Math.min(8, Math.max(1, st.z * (e.deltaY < 0 ? 1.2 : 1 / 1.2))); shape(clamp(zoomed(z, e.clientX, e.clientY))); }, { passive: false });
+  stage.addEventListener("wheel", (e) => { e.preventDefault(); hold(); const z = Math.min(8, Math.max(1, st.z * (e.deltaY < 0 ? 1.2 : 1 / 1.2))); shape(clamp(zoomed(z, e.clientX, e.clientY - T))); }, { passive: false });
 
   // 1回たたくとバーが退き、空いた分だけ画像が広がる
   function chrome() {
@@ -182,10 +183,10 @@ export function mount(s, d, thumb) {
     bar.classList.toggle("away"); count.classList.toggle("away", bar.classList.contains("away"));
     for (const x of boxes.values()) fit(x);
     if (st.z > 1.01 || !b.bw || reduced()) return;
-    shape({ x: 0, y: was.top + was.height / 2 - room() / 2, z: was.width / b.bw }); ease({ x: 0, y: 0, z: 1 });
+    shape({ x: 0, y: was.top - T + was.height / 2 - room() / 2, z: was.width / b.bw }); ease({ x: 0, y: 0, z: 1 });
   }
   const key = (e) => { if (!s.live || $("dialog[open]")) return; if (e.key === "ArrowRight") step(1); if (e.key === "ArrowLeft") step(-1); };
-  const resize = () => { W = innerWidth; H = innerHeight; shape({ x: 0, y: 0, z: 1, o: 1 }); for (const b of boxes.values()) fit(b); place(); lane.set(at); };
+  const resize = () => { W = innerWidth; H = deck.clientHeight; T = deck.getBoundingClientRect().top; shape({ x: 0, y: 0, z: 1, o: 1 }); for (const b of boxes.values()) fit(b); place(); lane.set(at); };
   addEventListener("keydown", key); addEventListener("resize", resize);
   s.off.push(() => { removeEventListener("keydown", key); removeEventListener("resize", resize); clearTimeout(tapTimer); lift(null); });
 

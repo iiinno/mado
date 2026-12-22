@@ -2,6 +2,13 @@ const BUILD = document.body.dataset.build;
 export const asset = (p) => (p.startsWith("vendor/") ? "/v/" + document.body.dataset.vendor + p.slice(6) : `/a/${BUILD}/${p}`);
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+// Androidアプリの中で動いているときだけ使える、端末側への頼みごと。アプリはこの画面だけに渡し、開いたHTMLには渡さない
+const line = window.madoNative, asks = new Map();
+export const native = line && {
+  send(type, data = "") { line.postMessage(JSON.stringify({ type, data })); },
+  ask(type) { return new Promise((ok) => { asks.set(type, ok); this.send(type); }); },
+};
+if (line) line.onmessage = (e) => { const m = JSON.parse(e.data); asks.get(m.type)?.(m.data); asks.delete(m.type); };
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 export const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
@@ -37,7 +44,7 @@ export function toast(msg) {
 export class Fail extends Error { constructor(msg, status) { super(msg); this.status = status; } }
 export async function api(path) {
   let res;
-  try { res = await fetch(path); } catch { throw new Fail("PCに接続できません。スマホのTailscaleがオンか、PCがスリープしていないか確かめてください。", 0); }
+  try { res = await fetch(path); } catch { throw new Fail(native ? "PCに接続できません。PCの電源が入っていて、スリープしていないか確かめてください。" : "PCに接続できません。スマホのTailscaleがオンか、PCがスリープしていないか確かめてください。", 0); }
   if (!res.ok) throw new Fail((await res.text()).trim(), res.status);
   return res.json();
 }

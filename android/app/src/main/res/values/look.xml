@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- web/app.css の色とそろえる -->
+    <color name="page">#F8FAFA</color>
+    <color name="text">#172022</color>
+    <color name="text2">#4C5B5E</color>
+    <color name="action">#0B6370</color>
+    <color name="on_action">#FFFFFF</color>
+    <color name="brand">#0B6370</color>
+    <bool name="light">true</bool>
+    <style name="App" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:colorAccent">@color/action</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:windowLightNavigationBar">@bool/light</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+</resources>

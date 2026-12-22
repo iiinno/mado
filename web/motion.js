@@ -1,3 +1,5 @@
+import { native } from "./util.js";
+
 // 動きの土台。すべて 0〜1 の値1つで表し、指で動かす・放す・途中で切り返すを同じ形で扱う。
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 export const reduced = () => calm.matches;
@@ -84,6 +86,6 @@ export function flip(items, change, { view = innerHeight } = {}) {
 
 // 手応え。APKでは端末の触感を、ブラウザでは短い振動を使う
 export function tick(kind = "tick") {
-  if (window.madoNative?.haptic) madoNative.haptic(kind);
+  if (native) native.send("haptic", kind);
   else navigator.vibrate?.(kind === "firm" ? 12 : 6);
 }

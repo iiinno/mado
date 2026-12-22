@@ -127,8 +127,8 @@ func (ix *Index) readDir(dir string) (found []Entry, subs []string) {
 	defer f.Close()
 	list, _ := f.ReadDir(-1) // 途中で失敗しても、読めた分は使う
 	for _, d := range list {
-		// ビルド用の一時領域(Cargo など)と Python の仮想環境は、この目印のファイルを持つ。
-		if n := d.Name(); n == "CACHEDIR.TAG" || n == "pyvenv.cfg" {
+		// ビルド用の一時領域(Cargo や Gradle)と Python の仮想環境は、この目印を持つ。
+		if n := d.Name(); n == "CACHEDIR.TAG" || n == "pyvenv.cfg" || n == "intermediates" {
 			return nil, nil
 		}
 	}

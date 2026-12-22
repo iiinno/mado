@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="page">#0E1415</color>
+    <color name="text">#E3EAEA</color>
+    <color name="text2">#A3B1B3</color>
+    <color name="action">#7FCBD6</color>
+    <color name="on_action">#06272C</color>
+    <bool name="light">false</bool>
+</resources>

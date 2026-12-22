@@ -1,3 +1,10 @@
 bin/
 data/
 .yomiyasu/
+dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/libs/
+android/app/src/debug/res/raw/
+android/local.properties

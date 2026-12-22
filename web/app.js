@@ -1,4 +1,4 @@
-import { $, $$, asset, esc, base, dirname, urlOf, rawURL, icon, store, toast, api, getDoc } from "./util.js";
+import { $, $$, asset, esc, base, dirname, urlOf, rawURL, icon, store, toast, api, getDoc, native } from "./util.js";
 import { Track, spring, reduced, tick } from "./motion.js";
 import { HOME, pref, setPref, applyPref, placeName, short, row, crumbs, home, views, flash } from "./views.js";
 import { act, openSheet, closeSheet, sheetOpen } from "./sheet.js";
@@ -37,6 +37,7 @@ class Screen {
     else if (kind !== "image") { this.body.innerHTML = crumbs(this.key) + `<p class="meta b">&nbsp;</p><div class="fill b"></div>`; const c = $(".crumbs", this.el); c.scrollLeft = c.scrollWidth; }
   }
   async load(y = 0) {
+    this.failed = false;
     try {
       if (!this.key) { await home.load(this, ""); this.loaded = true; if (y) this.lastY = this.el.scrollTop = y; if (this === top() && this.live) home.resume(this); return; }
       const d = await getDoc(this.key, this.route);
@@ -65,6 +66,7 @@ class Screen {
   fail(e) {
     if (!this.key && this.shown) { toast("PCに接続できません"); return; }
     const gone = e.status === 404;
+    this.failed = !gone;
     this.body.innerHTML = (this.key ? crumbs(this.key) : "") + `<div class="empty"><h1>${gone ? "見つかりません" : e.status === 403 ? "開けません" : "読み込めません"}</h1><p>${esc(e.message)}</p>
       <button class="btn">${gone ? "上のフォルダを開く" : "もう一度読み込む"}</button></div>`;
     this.body.classList.add("in");
@@ -159,12 +161,13 @@ function doorOf(el, path) {
 // 窓が開く動き。押した行を境に、一覧の上側と下側が離れ、間から中身が出てくる
 function splitParts(list, door, over) {
   const H = full, r = door?.getBoundingClientRect(), ok = r && seen(r);
-  const a = ok ? Math.max(0, r.top) : H * 0.42, b = ok ? Math.min(H, r.bottom) : H * 0.42;
+  const a = ok ? Math.max(deck.getBoundingClientRect().top, r.top) : H * 0.42, b = ok ? Math.min(H, r.bottom) : H * 0.42;
+  const down = a - (ok ? deck.getBoundingClientRect().top : 0); // 開くほうは、状態バーの下から数える
   const parts = blocksOf(list).map(([el, q]) =>
     q.bottom <= a + 1 ? [el, (x) => ({ transform: `translateY(${-a * x}px)` })]
       : q.top >= b - 1 ? [el, (x) => ({ transform: `translateY(${(H - b) * x}px)` })]
         : [el, (x) => ({ transform: `translateY(${-a * x}px)`, opacity: Math.max(0, 1 - x * 2.4) })]);
-  parts.push([over, (x) => ({ transform: `translateY(${a * (1 - x)}px)` })], [shade, (x) => ({ opacity: 1 - x })]);
+  parts.push([over, (x) => ({ transform: `translateY(${down * (1 - x)}px)` })], [shade, (x) => ({ opacity: 1 - x })]);
   return parts;
 }
 const slideParts = (under, over) => [
@@ -307,6 +310,7 @@ export const goBack = () => (at > 0 ? history.back() : up());
 // ---- 下のバー ----
 let shownName = null;
 function setBar(s, dir) {
+  tell();
   const path = s.key, name = path ? base(path) : "", dot = name.lastIndexOf(".");
   bar.classList.remove("away");
   $("#b-up").classList.toggle("none", !path); $("#b-paste").hidden = !!path;
@@ -338,6 +342,7 @@ function onScroll(s) {
 }
 
 // ---- 長い文書を一気に動かすつまみ ----
+const track = () => deck.clientHeight - 128; // つまみが動ける長さ
 const scrub = {
   el: $("#scrub"), tip: $("#scrub output"), s: null, drag: false,
   show(s) {
@@ -349,7 +354,7 @@ const scrub = {
     this.el.classList.add("on"); clearTimeout(this.t); this.t = setTimeout(() => this.hide(), 1100);
   },
   hide() { if (!this.drag) this.el.classList.remove("on"); },
-  place(f) { this.el.style.transform = `translateY(${Math.min(1, Math.max(0, f)) * (innerHeight - 128) + 8}px)`; },
+  place(f) { this.el.style.transform = `translateY(${Math.min(1, Math.max(0, f)) * track() + 8}px)`; },
   label(f) {
     const { s } = this, y = f * this.room;
     if (s.kind === "md" && s.doc.toc) return this.heads.findLast((h) => h.y <= y + 80)?.t || base(s.key);
@@ -367,7 +372,7 @@ scrub.el.addEventListener("pointerdown", (e) => {
 });
 scrub.el.addEventListener("pointermove", (e) => {
   if (!scrub.drag) return;
-  const f = Math.min(1, Math.max(0, (e.clientY - scrub.grip - 8) / (innerHeight - 128)));
+  const f = Math.min(1, Math.max(0, (e.clientY - deck.getBoundingClientRect().top - scrub.grip - 8) / track()));
   scrub.place(f); scrub.s.el.scrollTop = f * scrub.room;
   const t = scrub.label(f);
   if (t !== scrub.last) { if (scrub.last && (scrub.s.kind === "md" || scrub.s.kind === "pdf")) tick(); scrub.tip.textContent = scrub.last = t; }
@@ -400,6 +405,7 @@ async function closeSearch() {
   search.close(); for (const a of search.getAnimations()) a.cancel();
 }
 search.addEventListener("cancel", (e) => { if (e.cancelable) { e.preventDefault(); closeSearch(); } });
+search.addEventListener("close", () => top().el.focus({ preventScroll: true })); // 閉じた後のボタンに枠線を残さない
 let searchSeq = 0, exact = null;
 function putResults(html, enter) {
   results.innerHTML = html + `<div class="fill b"></div>`; results.scrollTop = 0;
@@ -430,7 +436,7 @@ async function runSearch() {
 }
 async function openPasted() {
   let text = "";
-  try { text = (window.madoNative?.clipboard ? madoNative.clipboard() : await navigator.clipboard.readText()).trim(); } catch { toast("クリップボードを読めません。検索欄に貼り付けてください"); openSearch(); return; }
+  try { text = (await (native ? native.ask("clipboard") : navigator.clipboard.readText())).trim(); } catch { toast("クリップボードを読めません。検索欄に貼り付けてください"); openSearch(); return; }
   if (!text) return toast("クリップボードは空です");
   openText(text.slice(0, 1000));
 }
@@ -461,7 +467,7 @@ function openMenu(entry) {
   const d = other ? { k: entry.k } : s.doc || { k: s.kind };
   const zoom = `<div class="zoom">${icon("size")}<span>文字の大きさ</span><button data-act="zoom-" aria-label="小さく">−</button><em id="zv">${Math.round(pref.zoom * 100)}%</em><button data-act="zoom+" aria-label="大きく">+</button></div>`;
   target = { p, k: d.k };
-  if (!p) return openSheet("mado", act("search", "search", "検索、パスを開く") + act("paste", "paste", "コピーしたパスを開く") + (window.madoNative?.settings ? act("settings", "link", "PCとのつなぎ方") : "") + zoom);
+  if (!p) return openSheet("mado", act("search", "search", "検索、パスを開く") + act("paste", "paste", "コピーしたパスを開く") + (native ? act("settings", "link", "PCとのつなぎ方") : "") + zoom);
   const isDir = d.k === "dir", text = !other && ["md", "code", "text", "table"].includes(d.k);
   const pinned = store.get("pins", []).includes(p + (isDir ? "/" : ""));
   let h = "";
@@ -481,7 +487,7 @@ function openMenu(entry) {
 let target = { p: "", k: "" };
 const redraw = () => { const s = top(); views.dir(s, s.doc); };
 const actions = {
-  search: () => openSearch(), paste: openPasted, find: openFind, settings: () => madoNative.settings(),
+  search: () => openSearch(), paste: openPasted, find: openFind, settings: () => native.send("settings"),
   sort: () => { setPref("sort", pref.sort === "new" ? "name" : "new"); redraw(); },
   grid: () => { setPref("grid", { ...pref.grid, [top().key]: !top().grid }); redraw(); },
   dots: () => { setPref("dots", !pref.dots); redraw(); },
@@ -491,7 +497,7 @@ const actions = {
   full: () => window.open(top().doc.view, "_blank", "noopener"),
   folder: () => open(urlOf(dirname(target.p))),
   copy: () => copy(target.p),
-  share: () => { const url = location.origin + urlOf(target.p); if (window.madoNative?.share) madoNative.share(url, base(target.p)); else navigator.share ? navigator.share({ title: base(target.p), url }).catch(() => {}) : copy(url); },
+  share: () => { const url = location.origin + urlOf(target.p); if (native) native.send("share", url); else navigator.share ? navigator.share({ title: base(target.p), url }).catch(() => {}) : copy(url); },
   pin: () => {
     const id = target.p + (target.k === "dir" ? "/" : ""), pins = store.get("pins", []), on = !pins.includes(id);
     store.set("pins", on ? [...pins, id] : pins.filter((x) => x !== id)); tick("firm"); toast(on ? "ホームに固定しました" : "ホームから外しました");
@@ -501,7 +507,7 @@ const actions = {
 };
 const zoomBy = (n) => { setPref("zoom", Math.min(2, Math.max(0.7, Math.round((pref.zoom + n) * 10) / 10))); $("#zv").textContent = Math.round(pref.zoom * 100) + "%"; tick(); };
 async function copy(text, el) {
-  try { await navigator.clipboard.writeText(text); } catch { return toast("コピーできませんでした"); }
+  try { native ? native.send("copy", text) : await navigator.clipboard.writeText(text); } catch { return toast("コピーできませんでした"); }
   tick();
   if (!el) return toast("コピーしました");
   el.innerHTML = icon("check"); el.classList.add("ok"); // 押したボタン自身が印に変わる
@@ -510,8 +516,8 @@ async function copy(text, el) {
 
 // ---- ファイルの中の検索 ----
 let hits = [], hitAt = -1;
-function openFind() { find.hidden = false; bar.classList.remove("away"); const i = $("input", find); i.value = ""; i.focus(); $("output", find).textContent = ""; }
-function closeFind() { if (find.hidden) return; find.hidden = true; hits = []; CSS.highlights?.clear(); }
+function openFind() { find.hidden = false; tell(); bar.classList.remove("away"); const i = $("input", find); i.value = ""; i.focus(); $("output", find).textContent = ""; }
+function closeFind() { if (find.hidden) return; find.hidden = true; tell(); hits = []; CSS.highlights?.clear(); }
 function runFind() {
   const q = $("input", find).value.toLowerCase(), rootEl = top().el; hits = []; hitAt = -1; CSS.highlights?.clear();
   if (q) {
@@ -602,12 +608,25 @@ addEventListener("pagehide", savePlaces);
 document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && savePlaces());
 
 // ---- Androidアプリとの受け渡し。「戻る」のスワイプ量に合わせて、画面を指に付いて閉じる ----
+let entry = -1, told;
+const edges = (t, b) => { const st = document.documentElement.style; st.setProperty("--st", t + "px"); st.setProperty("--sb", b + "px"); };
+// 「戻る」をこの画面で受けるかを伝える。受けないときは、端末の標準の動きに任せる
+function tell() {
+  if (!native) return;
+  const mine = sheetOpen() || search.open || !find.hidden || (at > 0 && at !== entry);
+  if (mine !== told) native.send("back", String((told = mine)));
+}
+for (const d of [search, $("#sheet")]) d.addEventListener("toggle", tell);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { entry = -1; tell(); } });
+addEventListener("online", () => mado.online());
 window.mado = {
   text: (t) => openText(t),
-  back() { // 自分で処理したら true
-    if (sheetOpen()) closeSheet(); else if (search.open) closeSearch(); else if (!find.hidden) closeFind(); else if (at > 0) history.back(); else if (top().key) up(); else return false;
-    return true;
-  },
+  back() { if (sheetOpen()) closeSheet(); else if (search.open) closeSearch(); else if (!find.hidden) closeFind(); else if (at > 0) history.back(); },
+  // ほかのアプリのリンクから開いた画面では、「戻る」で元のアプリへ帰る
+  link(url) { if (search.open) search.close(); if (sheetOpen()) closeSheet(); open(url); entry = at; tell(); },
+  // つながり直したとき。失敗していた画面を読み直し、見張りを始め直す
+  online() { const s = top(); if (s.failed) s.load(places[at]); else if (!s.key) home.load(s).catch(() => {}); else if (s.doc && s.live) s.watch(); },
+  insets(t, b) { store.set("insets", [t, b]); edges(t, b); },
   canPeel: () => !sheetOpen() && !search.open && find.hidden && at > 0 && !!stack[at - 1],
   peelStart() { if (!this.canPeel() || moving) return; const o = top(), u = stack[at - 1]; pair(u, o, { x: 1, done: (g) => { if (!g && o !== top()) o.kill(); } }); this.peel = moving; },
   peelMove(p) { if (this.peel && this.peel === moving) moving.track.set(1 - 0.32 * p); },
@@ -617,6 +636,7 @@ window.mado = {
 
 // ---- 起動 ----
 applyPref();
+if (native) edges(...store.get("insets", [0, 0]));
 navigator.serviceWorker?.register("/sw.js").catch(() => {});
 {
   let shared = "";
