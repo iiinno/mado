@@ -36,6 +36,8 @@ var machineName = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-`)
 // アプリのアイコンを大きさ違いで書き出したもの。1つ直すたびに何枚もできる
 var appIcon = regexp.MustCompile(`(?i)^(icon|favicon|apple-touch-icon|android-chrome|maskable)[-_@.0-9x]*(maskable)?[-_@.0-9x]*\.(png|webp|ico|svg)$`)
 
+const bulk = 25 // 1秒にこれだけ書かれたら、人に見せるために作ったものではない
+
 func inBuilt(dir string) bool {
 	for part := range strings.SplitSeq(dir, "/") {
 		if built[part] || strings.HasSuffix(part, ".egg-info") {
@@ -51,11 +53,27 @@ func (s *Snapshot) Made(limit int, days int) (made []Made, code []Coded) {
 	for i, d := range s.dirs {
 		skip[i] = inBuilt(d)
 	}
+	// 作業ツリーを作る、枝を切り替える、展開する、といった操作は、中身の古いファイルにも今の時刻を付ける。
+	// 1つのプロジェクトで同じ1秒に何十個も書かれていたら、作ったものではなく写したものとみなす。
+	type second struct {
+		in string
+		at int64
+	}
+	wrote := map[second]int{}
+	for i := range s.entries {
+		if e := &s.entries[i]; !e.isDir && e.mtime >= cutoff && !skip[e.dir] {
+			wrote[second{s.within[e.dir], e.mtime / 1000}]++
+		}
+	}
+	copied := func(e *Entry) bool {
+		in, at := s.within[e.dir], e.mtime/1000
+		return max(wrote[second{in, at - 1}], wrote[second{in, at}], wrote[second{in, at + 1}]) >= bulk
+	}
 	var pages []*Entry
 	proj := map[string]*Coded{}
 	for i := range s.entries {
 		e := &s.entries[i]
-		if e.isDir || e.mtime < cutoff || skip[e.dir] || generated(e.name) || machineName.MatchString(e.name) || appIcon.MatchString(e.name) {
+		if e.isDir || e.mtime < cutoff || skip[e.dir] || generated(e.name) || machineName.MatchString(e.name) || appIcon.MatchString(e.name) || copied(e) {
 			continue
 		}
 		switch kindOf(e.name) {

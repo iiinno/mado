@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -284,6 +285,12 @@ func TestMade(t *testing.T) {
 	write(t, home+"/p/app/main.go", "package main")
 	write(t, home+"/p/logo/icon-512.png", "")
 	write(t, home+"/p/art/icon-ideas.png", "")
+	then := time.Now().Add(-time.Hour)
+	for i := range bulk { // 作業ツリーを作ったときのように、一度に書かれたもの
+		f := fmt.Sprintf("%s/p/app/tree/%d/copied.md", home, i)
+		write(t, f, "# 前からある文書")
+		os.Chtimes(f, then, then)
+	}
 	var v struct {
 		Made []Made
 		Code []Coded
@@ -300,6 +307,9 @@ func TestMade(t *testing.T) {
 	}
 	has := func(name string) bool {
 		return slices.ContainsFunc(v.Made, func(m Made) bool { return strings.HasSuffix(m.Path, name) })
+	}
+	if has("copied.md") {
+		t.Error("写しただけのものが並んだ")
 	}
 	if has("icon-512.png") || !has("icon-ideas.png") {
 		t.Errorf("外すのは、大きさ違いのアイコンだけ: %+v", v.Made)
