@@ -108,7 +108,7 @@ func (s *Server) handleKeep(w http.ResponseWriter, r *http.Request, site *Site) 
 		}
 	})
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInsufficientStorage)
+		http.Error(w, errText(reqJa(r), err), http.StatusInsufficientStorage)
 		return
 	}
 	out := map[string]any{}
@@ -176,7 +176,7 @@ func dataOf(k *Keeper, path string) (any, error) {
 			return map[string]any{"dir": d, "localStorage": open, "sent": v.Sent}, nil
 		}
 		if d == "/" || d == "." {
-			return nil, errors.New("このページが残したものは、まだありません")
+			return nil, errors.New(tr(cliJa(), "このページが残したものは、まだありません"))
 		}
 	}
 }

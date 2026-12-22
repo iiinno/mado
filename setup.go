@@ -72,29 +72,30 @@ func run(name string, args ...string) (string, error) {
 
 // setUp は何度実行しても同じ状態になる。止まったときは、次にすることを1つだけ示す。
 func setUp(dir string, c *Config, home string) error {
+	ja := cliJa()
 	done := func(text string) { fmt.Println("✓ " + text) }
 
 	if _, err := exec.LookPath("tailscale"); err != nil {
-		return errors.New("Tailscaleが入っていません。https://tailscale.com/download から入れて、もう一度実行してください")
+		return errors.New(tr(ja, "Tailscaleが入っていません。https://tailscale.com/download から入れて、もう一度実行してください"))
 	}
 	var st struct {
 		BackendState string
 		CertDomains  []string
 	}
 	if err := localAPI(context.Background(), "status?peers=false", &st); err != nil {
-		return fmt.Errorf("Tailscaleが動いていません。sudo systemctl enable --now tailscaled のあと、もう一度実行してください (%w)", err)
+		return fmt.Errorf(tr(ja, "Tailscaleが動いていません。sudo systemctl enable --now tailscaled のあと、もう一度実行してください (%w)"), err)
 	}
 	if st.BackendState != "Running" {
-		return errors.New("Tailscaleにログインしていません。sudo tailscale up のあと、もう一度実行してください")
+		return errors.New(tr(ja, "Tailscaleにログインしていません。sudo tailscale up のあと、もう一度実行してください"))
 	}
 	if len(st.CertDomains) == 0 {
-		return errors.New("HTTPSが無効です。https://login.tailscale.com/admin/dns の下にある Enable HTTPS を押し、もう一度実行してください")
+		return errors.New(tr(ja, "HTTPSが無効です。https://login.tailscale.com/admin/dns の下にある Enable HTTPS を押し、もう一度実行してください"))
 	}
 	host, err := publicHost(context.Background(), c.Port)
 	if err != nil {
 		return err
 	}
-	done("Tailscaleにつながっています")
+	done(tr(ja, "Tailscaleにつながっています"))
 
 	if err := writeConfig(dir, home); err != nil {
 		return err
@@ -105,27 +106,27 @@ func setUp(dir string, c *Config, home string) error {
 	if err := waitFor("http://" + c.Listen + "/"); err != nil {
 		return err
 	}
-	done("サーバーが動いています(PCにログインすると自動で始まります)")
+	done(tr(ja, "サーバーが動いています(PCにログインすると自動で始まります)"))
 
 	if err := publish(host, c); err != nil {
 		return err
 	}
-	done("自分のスマホだけに公開しました")
+	done(tr(ja, "自分のスマホだけに公開しました"))
 
 	if err := command(dir); err != nil {
 		return err
 	}
 	var told bytes.Buffer
 	if err := agents(home, filepath.Join(dir, "bin", "mado"), "on", &told); err != nil { // AIにつながらなくても、ファイルは見られる
-		fmt.Printf("- つなげなかったAIがあります。直してから mado agents on を実行してください\n%s", told.String())
+		fmt.Printf(tr(ja, "- つなげなかったAIがあります。直してから mado agents on を実行してください\n%s"), told.String())
 	} else {
-		done("AIから使えます(外すときは mado agents off)")
+		done(tr(ja, "AIから使えます(外すときは mado agents off)"))
 	}
-	fmt.Printf("\nスマホのTailscaleをオンにして、これを読み取ってください。\n\n%s\n  https://%s\n\n", qrText("https://"+host), host)
+	fmt.Printf(tr(ja, "\nスマホのTailscaleをオンにして、これを読み取ってください。\n\n%s\n  https://%s\n\n"), qrText("https://"+host), host)
 	if _, err := os.Stat(filepath.Join(dir, "dist", "mado.apk")); err == nil {
-		fmt.Println("開いた画面の「アプリを入れる」から、Androidアプリも入れられます。")
+		fmt.Println(tr(ja, "開いた画面の「アプリを入れる」から、Androidアプリも入れられます。"))
 	} else {
-		fmt.Println("ブラウザのまま使えます。Androidアプリを作るときは make apk を実行します。")
+		fmt.Println(tr(ja, "ブラウザのまま使えます。Androidアプリを作るときは make apk を実行します。"))
 	}
 	return nil
 }
@@ -170,11 +171,12 @@ func waitFor(url string) error {
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
-	return errors.New("サーバーが応答しません。journalctl --user -u mado -n 20 で理由を確かめてください")
+	return errors.New(tr(cliJa(), "サーバーが応答しません。journalctl --user -u mado -n 20 で理由を確かめてください"))
 }
 
 // publish は、mado のポートと、開発サーバーの窓口を、Tailscale の中だけに公開する。どれも mado が受けて、相手を確かめてから通す。
 func publish(host string, c *Config) error {
+	ja := cliJa()
 	target := "http://" + c.Listen
 	out, err := run("tailscale", "serve", "status", "--json")
 	if err != nil {
@@ -198,11 +200,11 @@ func publish(host string, c *Config) error {
 			if i > 0 {
 				key = "servers"
 			}
-			return fmt.Errorf("ポート%dは別の用途 (%s) で使っています。config.json の %s を変えて、もう一度実行してください", port, proxy, key)
+			return errors.New(trf(ja, "ポート%dは別の用途 (%s) で使っています。config.json の %s を変えて、もう一度実行してください", port, proxy, key))
 		}
 		if _, err := run("tailscale", "serve", "--bg", fmt.Sprintf("--https=%d", port), target); err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "denied") {
-				return errors.New("公開する許可がありません。sudo tailscale set --operator=$USER のあと、もう一度実行してください")
+				return errors.New(tr(ja, "公開する許可がありません。sudo tailscale set --operator=$USER のあと、もう一度実行してください"))
 			}
 			return err
 		}
@@ -221,7 +223,7 @@ func command(dir string) error {
 		return nil
 	}
 	if _, err := os.Lstat(bin); err == nil {
-		fmt.Printf("- %s がすでにあるので、mado コマンドは置きませんでした。%s を使ってください\n", bin, own)
+		fmt.Printf(tr(cliJa(), "- %s がすでにあるので、mado コマンドは置きませんでした。%s を使ってください\n"), bin, own)
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(bin), 0o755); err != nil {

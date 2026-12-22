@@ -116,14 +116,14 @@ object Notes {
     private fun manager(c: Context) = c.getSystemService(NotificationManager::class.java)
 
     fun channels(c: Context) = manager(c).createNotificationChannels(listOf(
-        NotificationChannel(ASK, "AIからの質問", NotificationManager.IMPORTANCE_HIGH).apply { description = "AIが答えを待っているとき" },
-        NotificationChannel(DONE, "できたもの", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "作業が終わったときと、見てほしいものができたとき" },
-        NotificationChannel(STAY, "PCとの接続", NotificationManager.IMPORTANCE_MIN).apply { description = "知らせを受け取るためにつないでいる間"; setShowBadge(false) },
+        NotificationChannel(ASK, c.getString(R.string.channel_ask), NotificationManager.IMPORTANCE_HIGH).apply { description = c.getString(R.string.channel_ask_desc) },
+        NotificationChannel(DONE, c.getString(R.string.channel_done), NotificationManager.IMPORTANCE_DEFAULT).apply { description = c.getString(R.string.channel_done_desc) },
+        NotificationChannel(STAY, c.getString(R.string.channel_stay), NotificationManager.IMPORTANCE_MIN).apply { description = c.getString(R.string.channel_stay_desc); setShowBadge(false) },
     ))
     fun allowed(c: Context) = manager(c).areNotificationsEnabled()
 
     fun stay(c: Context): Notification = Notification.Builder(c, STAY).setSmallIcon(R.drawable.note).setColor(c.getColor(R.color.action))
-        .setContentTitle("PCとつながっています")
+        .setContentTitle(c.getString(R.string.connected_to_pc))
         .setContentIntent(page(c, "/ai")).setOngoing(true).build()
 
     private fun page(c: Context, path: String): PendingIntent = PendingIntent.getActivity(c, path.hashCode(),
@@ -135,7 +135,7 @@ object Notes {
         val here = Ear.looking()
         if (here == "/" || here?.startsWith("/ai") == true) return
         val asks = kind == "ask"
-        val text = (if (asks) "答えを待っています · " else "できたもの · ") + n.optString("text")
+        val text = c.getString(if (asks) R.string.waiting_for_reply else R.string.results) + " · " + n.optString("text")
         val b = Notification.Builder(c, if (asks) ASK else DONE).setSmallIcon(R.drawable.note).setColor(c.getColor(R.color.action))
             .setContentTitle(n.optString("title")).setContentText(text).setAutoCancel(true).setWhen(n.optLong("at")).setShowWhen(true)
             .setContentIntent(page(c, n.optString("url", "/ai")))
@@ -149,9 +149,9 @@ object Notes {
         if (asks) {
             val pick = n.optJSONArray("pick")
             for (i in 0 until minOf(pick?.length() ?: 0, 2)) pick!!.getString(i).let { b.addAction(Notification.Action.Builder(null, it, send(c, id, it, i)).build()) }
-            b.addAction(Notification.Action.Builder(null, "ことばで答える", send(c, id, null, 9)).addRemoteInput(RemoteInput.Builder("text").setLabel("AIへの答え").build()).build())
+            b.addAction(Notification.Action.Builder(null, c.getString(R.string.reply_with_text), send(c, id, null, 9)).addRemoteInput(RemoteInput.Builder("text").setLabel(c.getString(R.string.reply_to_ai)).build()).build())
         } else prefs.ai.takeIf { it.isNotEmpty() }?.let { c.packageManager.getLaunchIntentForPackage(it) }?.let {
-            b.addAction(Notification.Action.Builder(null, "AIアプリを開く", PendingIntent.getActivity(c, 0, it, PendingIntent.FLAG_IMMUTABLE)).build())
+            b.addAction(Notification.Action.Builder(null, c.getString(R.string.open_ai_app), PendingIntent.getActivity(c, 0, it, PendingIntent.FLAG_IMMUTABLE)).build())
         }
         manager(c).notify(id, 1, b.build())
     }
@@ -162,7 +162,7 @@ object Notes {
 
     /** 答えた後。文字で答えた知らせは、消すだけだと画面に残るので、結果に置き換える。伝わったときは、少しして消える。 */
     fun sent(c: Context, id: String, text: String?, kept: String = "") = manager(c).notify(id, 1, Notification.Builder(c, DONE).setSmallIcon(R.drawable.note).setColor(c.getColor(R.color.action))
-        .setContentTitle(text ?: "AIに伝えました").setContentIntent(page(c, "/ai/$id$kept")).setAutoCancel(true).setOnlyAlertOnce(true).apply { if (text == null) setTimeoutAfter(2500) }.build())
+        .setContentTitle(text ?: c.getString(R.string.sent_to_ai)).setContentIntent(page(c, "/ai/$id$kept")).setAutoCancel(true).setOnlyAlertOnce(true).apply { if (text == null) setTimeoutAfter(2500) }.build())
 }
 
 /** 知らせの上で答える。受け取る側に許されるのは10秒なので、送る仕事は Send に任せる。 */
@@ -174,7 +174,7 @@ class Reply : BroadcastReceiver() {
             putString("text", RemoteInput.getResultsFromIntent(intent)?.getCharSequence("text")?.toString().orEmpty())
         }
         Notes.replied = id
-        Notes.sent(c, id, "送っています", Send.kept(set)) // 押せたことをすぐに示し、二重に押させない
+        Notes.sent(c, id, c.getString(R.string.sending), Send.kept(set)) // 押せたことをすぐに示し、二重に押させない
         c.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(id.hashCode() or 2, ComponentName(c, Send::class.java)).setExtras(set)
             .apply { if (Build.VERSION.SDK_INT >= 31) setExpedited(true) else setOverrideDeadline(0) }.build())
     }
@@ -187,7 +187,7 @@ class Send : JobService() {
             try {
                 val body = JSONObject().put("id", id).put("text", p.extras.getString("text")).put("pick", JSONArray(listOfNotNull(p.extras.getString("pick"))))
                 val heard = JSONObject(Pc.use(c) { Pc.text(c, "/api/answer", body.toString()) }).getBoolean("heard")
-                Notes.sent(c, id, if (heard) null else "AIはいま待っていません。押すと、答えをAIアプリに渡せます")
+                Notes.sent(c, id, if (heard) null else c.getString(R.string.ai_not_waiting_tap))
             } catch (e: Exception) { lost(c, p) } finally { jobFinished(p, false) }
         }
         return true
@@ -195,7 +195,7 @@ class Send : JobService() {
     override fun onStopJob(p: JobParameters): Boolean { lost(applicationContext, p); return false }
     private fun lost(c: Context, p: JobParameters) {
         Notes.replied = "" // アプリで答え直したら、この知らせも消す
-        Notes.sent(c, p.extras.getString("id")!!, "送れませんでした。押すと、書いた答えの続きから送れます", kept(p.extras))
+        Notes.sent(c, p.extras.getString("id")!!, c.getString(R.string.send_failed_tap), kept(p.extras))
     }
 
     companion object {

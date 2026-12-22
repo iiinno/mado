@@ -63,7 +63,7 @@ func (s *Server) version(n *Node) string {
 	if !n.info.IsDir() {
 		v := fileVersion(n.info)
 		if kindOf(n.path) == KHTML {
-			if page, _ := s.sitePage(n); page != nil {
+			if page, _ := s.sitePage(n, false); page != nil {
 				v += fmt.Sprintf(".%d", s.parts.version(s.viewScope(page.path)))
 			}
 		}
@@ -158,7 +158,7 @@ func isBinary(path string) bool {
 	return !ok
 }
 
-func (s *Server) buildDoc(n *Node, source bool) (*Doc, error) {
+func (s *Server) buildDoc(n *Node, source, ja bool) (*Doc, error) {
 	d := &Doc{Path: n.path, Size: n.info.Size(), Time: n.info.ModTime().UnixMilli()}
 	if n.info.IsDir() {
 		d.Kind = KDir
@@ -180,7 +180,7 @@ func (s *Server) buildDoc(n *Node, source bool) (*Doc, error) {
 		return d, nil
 	case KHTML:
 		if !source {
-			page, note := s.sitePage(n)
+			page, note := s.sitePage(n, ja)
 			if d.Note = note; page != nil {
 				src, _ := os.ReadFile(page.real)
 				t := s.openSite(page.path, s.viewScope(page.path), s.token(page.path), src)
@@ -211,7 +211,7 @@ func (s *Server) buildDoc(n *Node, source bool) (*Doc, error) {
 	switch {
 	case d.Kind == KMd && !source:
 		snap := s.index.Current()
-		d.HTML, d.TOC, err = renderMarkdown([]byte(src), links{names: s.names, dir: filepath.Dir(n.path),
+		d.HTML, d.TOC, err = renderMarkdown([]byte(src), links{names: s.names, dir: filepath.Dir(n.path), ja: ja,
 			note: func(t string) string { return snap.FindNote(t, n.path) },
 			exist: func(p string) (Kind, bool) {
 				if t, err := s.fence.Resolve(p); err != nil {
@@ -226,16 +226,16 @@ func (s *Server) buildDoc(n *Node, source bool) (*Doc, error) {
 		if t, rows, ok := tableHTML(src, extOf(name) == "tsv"); ok {
 			d.HTML, d.Lines = t, rows
 			if rows > maxRows {
-				d.Note = fmt.Sprintf("%d行のうち先頭%d行を表示しています", rows, maxRows)
+				d.Note = trf(ja, "%d行のうち先頭%d行を表示しています", rows, maxRows)
 			}
 			return d, nil
 		}
-		d.Note = "表として読めないため、文字で表示しています"
+		d.Note = tr(ja, "表として読めないため、文字で表示しています")
 	case extOf(name) == "json" && !source && strings.Count(src, "\n") < 3 && len(src) > 200:
 		var out bytes.Buffer
 		if json.Indent(&out, []byte(src), "", "  ") == nil {
 			src = out.String()
-			d.Note = "1行のJSONを整形して表示しています"
+			d.Note = tr(ja, "1行のJSONを整形して表示しています")
 		}
 	}
 	if d.Kind == KMd || d.Kind == KHTML || d.Kind == KTable {

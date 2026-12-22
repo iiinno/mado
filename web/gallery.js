@@ -1,4 +1,4 @@
-import { $, rawURL, thumbURL, getDoc, dirname, base, byName } from "./util.js";
+import { $, rawURL, thumbURL, getDoc, dirname, base, byName, t } from "./util.js";
 import { Track, Speed, reduced, tick } from "./motion.js";
 import { moved, goBack, behind } from "./app.js";
 
@@ -41,7 +41,7 @@ export function mount(s, d, thumb) {
       if (!reduced() && b.box.firstChild !== hi) hi.animate([{ opacity: 0 }, { opacity: 1 }], 120);
     }, () => {
       // 小さな絵と本物のどちらが先に失敗しても、白いままにしない
-      b.bad = async () => { b.bad = null; const up = await fetch(rawURL(e.p), { method: "HEAD" }).then((r) => r.ok, () => false); b.fig.innerHTML = `<p class="note" role="alert">${up ? "この画像は壊れているか、対応していない形式です。メニューの「保存」から、別のアプリで開けます。" : "PCに接続できないため、画像を読み込めません。"}</p>`; };
+      b.bad = async () => { b.bad = null; const up = await fetch(rawURL(e.p), { method: "HEAD" }).then((r) => r.ok, () => false); b.fig.innerHTML = `<p class="note" role="alert">${up ? t("この画像は壊れているか、対応していない形式です。メニューの「保存」から、別のアプリで開けます。") : t("PCに接続できないため、画像を読み込めません。")}</p>`; };
       const lo = $(".lo", b.box); if (!lo || (lo.complete && !lo.naturalWidth)) b.bad();
     }).finally(() => clearInterval(early)));
   }

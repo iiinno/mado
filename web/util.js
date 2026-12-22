@@ -1,4 +1,22 @@
+import EN from "./en.js";
+
 const BUILD = document.body.dataset.build;
+export const ja = /^ja\b/i.test(navigator.language || "");
+export const lang = ja ? "ja" : "en";
+export function t(s, v) {
+  let out = ja ? s : (EN[s] ?? s);
+  if (Array.isArray(out)) {
+    const n = v && ("n" in v ? v.n : Object.values(v).find((x) => typeof x === "number"));
+    out = n === 1 ? out[0] : out[1];
+  }
+  return v ? out.replace(/\{(\w+)\}/g, (_, k) => (typeof v[k] === "number" ? v[k].toLocaleString(lang) : v[k] ?? "")) : out;
+}
+document.documentElement.lang = lang;
+if (!ja) {
+  const st = document.documentElement.style;
+  st.setProperty("--chart-wait", JSON.stringify(t("図を用意しています")));
+  st.setProperty("--chart-raw", JSON.stringify(t("図の部品がまだ届いていません。元の文字を表示しています")));
+}
 export const asset = (p) => (p.startsWith("vendor/") ? "/v/" + document.body.dataset.vendor + p.slice(6) : `/a/${BUILD}/${p}`);
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -36,18 +54,19 @@ export function pathOf(pathname) {
 export const rawURL = (p, v) => "/raw" + encPath(p) + (v ? "?v=" + v : "");
 export const thumbURL = (e) => `/thumb?p=${encodeURIComponent(e.p)}&v=${e.t.toString(36)}`;
 export const icon = (n) => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
-export const byName = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
+export const byName = new Intl.Collator(lang, { numeric: true, sensitivity: "base" });
 export const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 容量切れなら覚えないだけ */ } },
 };
-export function ago(t) {
-  const s = (Date.now() - t) / 1000, d = new Date(t), now = new Date();
-  if (s < 60) return "たった今";
-  if (s < 3600) return Math.floor(s / 60) + "分前";
-  if (s < 86400 && d.getDate() === now.getDate()) return Math.floor(s / 3600) + "時間前";
+export function ago(t0) {
+  const s = (Date.now() - t0) / 1000, d = new Date(t0), now = new Date();
+  if (s < 60) return t("たった今");
+  if (s < 3600) return t("{n}分前", { n: Math.floor(s / 60) });
+  if (s < 86400 && d.getDate() === now.getDate()) return t("{n}時間前", { n: Math.floor(s / 3600) });
   const y = new Date(now); y.setDate(y.getDate() - 1);
-  if (d.toDateString() === y.toDateString()) return "昨日 " + d.toLocaleTimeString("ja", { hour: "2-digit", minute: "2-digit" });
+  if (d.toDateString() === y.toDateString()) return t("昨日 {time}", { time: d.toLocaleTimeString(lang, ja ? { hour: "2-digit", minute: "2-digit" } : { hour: "numeric", minute: "2-digit" }) });
+  if (!ja) return d.toLocaleDateString("en", d.getFullYear() === now.getFullYear() ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
   return (d.getFullYear() === now.getFullYear() ? "" : d.getFullYear() + "年") + `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 export function bytes(n) {
@@ -65,15 +84,16 @@ export function toast(msg) {
 export class Fail extends Error { constructor(msg, status) { super(msg); this.status = status; } }
 // PCに何かを頼むときの印。ほかのサイトのページからは付けられない
 export const post = (path, body) => api(path, { method: "POST", headers: { "X-Mado": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
-export const AWAY = native ? "PCの電源が入っていて、スリープしていないか確かめてください。" : "スマホのTailscaleがオンか、PCがスリープしていないか確かめてください。";
+export const AWAY = native ? t("PCの電源が入っていて、スリープしていないか確かめてください。") : t("スマホのTailscaleがオンか、PCがスリープしていないか確かめてください。");
 export const away = (e) => [0, 502, 503, 504].includes(e.status); // PCか、PCのmadoに届いていない
+const endDot = (s) => (ja ? s.replace(/([^。、!?)])$/, "$1。") : s.replace(/([^.!?)])$/, "$1."));
 // 人に見せる文。madoが書いた文だけを出し、部品や中継が出した英語は見せない
-export const why = (e) => (e instanceof Fail ? (e.status === 0 ? "PCに接続できません。" : "") + e.message.replace(/([^。、!?)])$/, "$1。") : /import|fetch/i.test(e.message) ? "PCに接続できません。" + AWAY : "madoの中で誤りが起きました。開き直しても続くときは、不具合です。");
+export const why = (e) => (e instanceof Fail ? (e.status === 0 ? t("PCに接続できません。{msg}", { msg: endDot(e.message) }) : endDot(e.message)) : /import|fetch/i.test(e.message) ? t("PCに接続できません。{msg}", { msg: AWAY }) : t("madoの中で誤りが起きました。開き直しても続くときは、不具合です。"));
 export async function api(path, how) {
-  let res; const stop = new AbortController(), t = setTimeout(() => stop.abort(), 30000); // 眠っているPCは、断りもせず黙ったままになる
-  try { res = await fetch(path, { ...how, signal: stop.signal }); } catch { throw new Fail(AWAY, 0); } finally { clearTimeout(t); }
-  if (!res.ok) { const s = (await res.text().catch(() => "")).trim(); throw new Fail(!s || s[0] === "<" ? "PCのmadoが応答していません。再起動の途中かもしれません。" : s, res.status); }
-  return res.json().catch(() => { throw new Fail("PCのmadoとは違う返事が届きました。", 502); });
+  let res; const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 30000); // 眠っているPCは、断りもせず黙ったままになる
+  try { res = await fetch(path, { ...how, signal: stop.signal }); } catch { throw new Fail(AWAY, 0); } finally { clearTimeout(timer); }
+  if (!res.ok) { const s = (await res.text().catch(() => "")).trim(); throw new Fail(!s || s[0] === "<" ? t("PCのmadoが応答していません。再起動の途中かもしれません。") : s, res.status); }
+  return res.json().catch(() => { throw new Fail(t("PCのmadoとは違う返事が届きました。"), 502); });
 }
 // 読んだものは覚えておく。鍵 → Promise を新しい順に40件まで
 const docs = new Map();

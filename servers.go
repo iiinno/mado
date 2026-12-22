@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"html"
 	"io"
 	"io/fs"
@@ -176,7 +175,7 @@ func (v *Servers) scan(age time.Duration) error {
 	}
 	all, err := v.ask()
 	if err != nil {
-		return fmt.Errorf("動いているサーバーを調べられません: %w", err)
+		return scanServersError{err}
 	}
 	v.ports, v.at = map[int]Port{}, time.Now()
 	for _, p := range all {
@@ -201,7 +200,7 @@ func (v *Servers) find(port int) (Port, error) {
 			return p, nil
 		}
 	}
-	return Port{}, fmt.Errorf("localhost:%d は%w", port, errNoServer)
+	return Port{}, serverOffError{port}
 }
 
 // of は、mado が動かしたものが待ち受けているポートを返す。
@@ -280,7 +279,7 @@ func (v *Servers) gate(port int) (int, error) {
 		}
 	}
 	if free == 0 {
-		return 0, fmt.Errorf("同時に開ける開発サーバーは%dつまでです。使っていないものをPCで止めてください", len(v.gates))
+		return 0, gateFullError{len(v.gates)}
 	}
 	v.use[free] = port
 	b, _ := json.Marshal(v.use)

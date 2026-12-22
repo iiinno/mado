@@ -28,7 +28,7 @@ func (s *Server) shoot(n *Node, dst string) error {
 	if browser() == "" || s.listen == "" {
 		return errNoTool
 	}
-	page, note := s.sitePage(n)
+	page, note := s.sitePage(n, false)
 	if page == nil {
 		return errors.New(note)
 	}

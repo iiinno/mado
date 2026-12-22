@@ -50,6 +50,7 @@ class Link private constructor(context: Context) {
     private var screen: ((Road) -> Unit)? = null
     /** 回線が替わったとき。つなぎっぱなしの通信は、ここでつなぎ直す。 */
     var switched: () -> Unit = {}
+    private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val work = Executors.newSingleThreadExecutor()
     private val net = context.getSystemService(ConnectivityManager::class.java)
@@ -236,7 +237,11 @@ class Link private constructor(context: Context) {
                 when (state) {
                     "login" -> set(Road.Login(detail))
                     "ready" -> if (node != null && road != Road.Open(true)) go(Road.Open(true))
-                    "failed" -> { stopNode(); set(Road.Broken(detail)) }
+                    "failed" -> {
+                        stopNode()
+                        val why = if (detail == "needs-auth" || detail == "Tailscaleの管理画面で、この端末の承認が必要です。") app.getString(R.string.tailscale_needs_auth) else detail
+                        set(Road.Broken(why))
+                    }
                 }
             }
         }

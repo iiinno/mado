@@ -39,7 +39,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="${host}" android:port="${port}" />
             </intent-filter>
-            <intent-filter android:label="madoで開く">
+            <intent-filter android:label="@string/open_in_mado">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />

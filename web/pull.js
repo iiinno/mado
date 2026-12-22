@@ -1,4 +1,4 @@
-import { $, esc, base } from "./util.js";
+import { $, esc, base, t } from "./util.js";
 import { spring, reduced, tick, Speed } from "./motion.js";
 import { badge } from "./shapes.js";
 
@@ -6,7 +6,7 @@ import { badge } from "./shapes.js";
 // 引いた分だけ、行き先の札が形を変えて手応えを返す
 const NEED = 110, FAR = 190; // 画面の端で触り始めたときと、読み進めた勢いのまま端に着いたときに、要る長さ
 const peek = $("#peek");
-export const card = ([p, k], n, count, where) => `${badge(k)}<span><small>${n > 0 ? "次" : "前"}のファイル${count ? " · " + count : ""}</small><b>${esc(base(p))}</b>${where ? `<small>${esc(where)}</small>` : ""}</span><em aria-hidden="true">はなすと開く</em>`;
+export const card = ([p, k], n, count, where) => `${badge(k)}<span><small>${n > 0 ? t("次のファイル") : t("前のファイル")}${count ? " · " + count : ""}</small><b>${esc(base(p))}</b>${where ? `<small>${esc(where)}</small>` : ""}</span><em aria-hidden="true">${t("はなすと開く")}</em>`;
 
 // near(s, dir) は行き先の札を、go(dir, shift, v) は移る動きを受け持つ
 export function puller({ near, go }) {

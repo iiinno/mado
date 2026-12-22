@@ -1,10 +1,10 @@
-import { $ } from "./util.js";
+import { $, t } from "./util.js";
 import { Track, Speed, spring, reduced, tick, BASE } from "./motion.js";
 
 // 長押しでのぞき見る。押している間だけ、行き先の画面が札になって浮く。
 // 離すと戻り、上へ払うと開き、下へ引くと残る。残した札は中を動かせ、押すと開く
 const dlg = $("#hold"), scrim = $(".scrim", dlg), frame = $(".frame", dlg), under = $(".under", dlg), hint = $(".hint", dlg);
-const K = 0.9, UP = 72, DOWN = 36, SAY = { "": "上へ払うと開く・下へ引くと残る", up: "はなすと開く", down: "はなすと残る", stay: "押すと開く" };
+const K = 0.9, UP = 72, DOWN = 36, SAY = { "": t("上へ払うと開く・下へ引くと残る"), up: t("はなすと開く"), down: t("はなすと残る"), stay: t("押すと開く") };
 
 // 札は、画面と同じ大きさの面を縮めて、下を切り落としたもの。x を 1 にすると、そのまま画面いっぱいになる
 export const lift = ({ x: left, y: top, cut }) => (x) => ({

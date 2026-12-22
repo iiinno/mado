@@ -6,6 +6,7 @@ import android.os.Looper
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 
 /** PCには届いたが、断られた。理由は、そのまま見せられる文で届く。 */
 class Refused(why: String) : IOException(why)
@@ -22,9 +23,10 @@ object Pc {
     }
 
     fun open(c: Context, path: String, set: HttpURLConnection.() -> Unit = {}): HttpURLConnection {
-        val road = Link.of(c).await(20_000) ?: throw IOException("PCに接続できません")
+        val road = Link.of(c).await(20_000) ?: throw IOException(c.getString(R.string.cant_connect_pc))
         val con = URL(App.origin + path).openConnection(road) as HttpURLConnection
         con.connectTimeout = 15_000; con.readTimeout = 30_000
+        con.setRequestProperty("Accept-Language", Locale.getDefault().toLanguageTag())
         con.set()
         return con
     }

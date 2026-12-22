@@ -47,6 +47,7 @@ import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import kotlin.concurrent.thread
 
 private val ORIGIN get() = App.origin
@@ -133,45 +134,45 @@ class MainActivity : Activity() {
             is Road.Looking -> waiting()
             is Road.Open -> if (loaded) { cover.hide(); js("window.mado&&mado.online()") } else { loaded = true; failed = false; web.visibility = View.VISIBLE; if (cover.visibility == View.VISIBLE) waiting(); web.loadUrl(first) }
             is Road.Ask -> cover.show(
-                "PCにつなぐ", "スマホのTailscaleはオフです。このアプリの中だけでつなげば、オフのままで使えます。初回だけ、ブラウザでTailscaleにログインします。",
-                "このアプリだけでつなぐ" to { link.join() }, "Tailscaleアプリを開く" to ::openTailscale,
+                getString(R.string.connect_pc_title), getString(R.string.connect_pc_body),
+                getString(R.string.connect_builtin) to { link.join() }, getString(R.string.open_tailscale) to ::openTailscale,
             )
             is Road.Login -> {
                 cover.show(
-                    "ログインを待っています", "ブラウザでTailscaleにログインし、この端末の追加を許可してください。終わったら、このアプリに戻ります。",
-                    "ログインページを開く" to { outside(Uri.parse(road.url)) }, "やめる" to { link.retry() },
+                    getString(R.string.waiting_login_title), getString(R.string.waiting_login_body),
+                    getString(R.string.open_login_page) to { outside(Uri.parse(road.url)) }, getString(R.string.cancel) to { link.retry() },
                 )
                 if (asked != road.url) { asked = road.url; outside(Uri.parse(road.url)) }
             }
-            is Road.Broken -> cover.show("Tailscaleにつなげませんでした", "もう一度つなぐか、Tailscaleアプリの側で接続を確かめてください。" + if (road.why.isEmpty()) "" else "\n\n${road.why}", "もう一度つなぐ" to { link.retry() }, "Tailscaleアプリを開く" to ::openTailscale)
+            is Road.Broken -> cover.show(getString(R.string.tailscale_failed_title), getString(R.string.tailscale_failed_body) + if (road.why.isEmpty()) "" else "\n\n${road.why}", getString(R.string.reconnect) to { link.retry() }, getString(R.string.open_tailscale) to ::openTailscale)
         }
     }
     private fun waiting() {
         if (drawn) return
-        cover.show("PCにつないでいます", "")
+        cover.show(getString(R.string.connecting_pc), "")
         root.removeCallbacks(late); root.postDelayed(late, 10_000)
     }
     // 長くかかるときは、待つほかにできることを示す
     private val late = Runnable {
-        if (!drawn) cover.show("PCにつないでいます", "時間がかかっています。PCの電源が入っていて、スリープしていないか確かめてください。", "もう一度つなぐ" to { loaded = false; link.retry() }, "Tailscaleアプリを開く" to ::openTailscale)
+        if (!drawn) cover.show(getString(R.string.connecting_pc), getString(R.string.connecting_slow), getString(R.string.reconnect) to { loaded = false; link.retry() }, getString(R.string.open_tailscale) to ::openTailscale)
     }
 
     private fun openTailscale() {
         val go = packageManager.getLaunchIntentForPackage("com.tailscale.ipn") ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.tailscale.ipn"))
-        runCatching { startActivity(go) }.onFailure { say("Tailscaleアプリを開けません") }
+        runCatching { startActivity(go) }.onFailure { say(getString(R.string.cant_open_tailscale)) }
     }
 
     private fun settings() {
         val own = link.node != null
         val items = buildList<Pair<String, () -> Unit>> {
-            if (!own && !link.signedIn) add("このアプリだけでもつながるようにする" to { link.join() })
-            if (own) add("アプリの中のTailscaleからログアウト" to {
-                AlertDialog.Builder(this@MainActivity).setMessage("アプリの中のTailscaleからログアウトします。次に使うときは、もう一度ログインします。")
-                    .setPositiveButton("ログアウト") { _, _ -> link.signOut() }.setNegativeButton("やめる", null).show()
+            if (!own && !link.signedIn) add(getString(R.string.enable_builtin) to { link.join() })
+            if (own) add(getString(R.string.sign_out_builtin) to {
+                AlertDialog.Builder(this@MainActivity).setMessage(getString(R.string.sign_out_confirm))
+                    .setPositiveButton(getString(R.string.sign_out)) { _, _ -> link.signOut() }.setNegativeButton(getString(R.string.cancel), null).show()
             })
-            if (Build.VERSION.SDK_INT >= 31) add("madoのリンクをこのアプリで開く設定" to ::linkSettings)
+            if (Build.VERSION.SDK_INT >= 31) add(getString(R.string.open_links_setting) to ::linkSettings)
         }
-        AlertDialog.Builder(this).setTitle(if (own) "アプリの中のTailscaleで接続中" else "スマホのTailscaleで接続中")
+        AlertDialog.Builder(this).setTitle(getString(if (own) R.string.connected_builtin else R.string.connected_device))
             .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
     }
 
@@ -211,7 +212,7 @@ class MainActivity : Activity() {
         val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).filter { it.activityInfo.packageName != packageName }
             .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }.distinctBy { it.first }
             .sortedWith(compareBy({ (pkg, name) -> !AI.containsMatchIn("$pkg $name") }, { it.second.lowercase() }))
-        AlertDialog.Builder(this).setTitle("使っているAIアプリ").setItems(apps.map { it.second }.toTypedArray()) { _, i -> p.ai = apps[i].first; pushPhone(); if (!choose) aiApp(false) }.show()
+        AlertDialog.Builder(this).setTitle(getString(R.string.ai_app_title)).setItems(apps.map { it.second }.toTypedArray()) { _, i -> p.ai = apps[i].first; pushPhone(); if (!choose) aiApp(false) }.show()
     }
 
     // ---- 全画面。横長の動画では、端末を縦に持ったままでも横向きに出す ----
@@ -291,7 +292,7 @@ class MainActivity : Activity() {
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (view === web && request.isForMainFrame) {
                 loaded = false; drawn = false; failed = true; web.visibility = View.INVISIBLE; root.removeCallbacks(late)
-                cover.show("PCに接続できません", "PCの電源が入っていて、スリープしていないか確かめてください。", "もう一度つなぐ" to { loaded = false; link.retry() }, "Tailscaleアプリを開く" to ::openTailscale)
+                cover.show(getString(R.string.cant_connect_pc), getString(R.string.check_pc_awake), getString(R.string.reconnect) to { loaded = false; link.retry() }, getString(R.string.open_tailscale) to ::openTailscale)
             }
         }
         // 合言葉を求めるのは、この端末の中にある自分のプロキシーだけ
@@ -334,7 +335,7 @@ class MainActivity : Activity() {
         override fun onShowFileChooser(view: WebView, done: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
             picking?.onReceiveValue(null); picking = done
             val ask = params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
-            return runCatching { @Suppress("DEPRECATION") startActivityForResult(ask, PICK) }.onFailure { picking = null; say("ファイルを選ぶアプリがありません") }.isSuccess
+            return runCatching { @Suppress("DEPRECATION") startActivityForResult(ask, PICK) }.onFailure { picking = null; say(getString(R.string.no_file_picker)) }.isSuccess
         }
         override fun onShowCustomView(view: View, done: CustomViewCallback) {
             full = view; fullDone = done
@@ -360,7 +361,7 @@ class MainActivity : Activity() {
 
     private fun outside(url: Uri) {
         if (url.scheme !in setOf("https", "http", "mailto", "tel")) return
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { say("開けるアプリがありません") }
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { say(getString(R.string.no_app_to_open)) }
     }
 
     // ---- 状態バーとキーボードの分の余白 ----
@@ -447,10 +448,11 @@ class MainActivity : Activity() {
         if (!ours(url)) return outside(Uri.parse(url))
         val name = Uri.parse(url).lastPathSegment ?: "file"
         val update = url == "$ORIGIN/mado.apk"
-        say(if (update) "新しいバージョンをダウンロードしています" else "保存しています: $name")
+        say(if (update) getString(R.string.downloading_update) else getString(R.string.saving_file, name))
         thread {
             val ok = runCatching {
                 val con = URL(url).openConnection(link.proxy) as HttpURLConnection
+                con.setRequestProperty("Accept-Language", Locale.getDefault().toLanguageTag())
                 check(con.responseCode == 200) { con.responseCode }
                 val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
                 if (update) contentResolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, "${MediaStore.Downloads.DISPLAY_NAME}=?", arrayOf(name)) // 前回の更新で使ったもの
@@ -465,9 +467,9 @@ class MainActivity : Activity() {
                 row to type
             }
             runOnUiThread {
-                val (row, type) = ok.getOrNull() ?: return@runOnUiThread say("保存できませんでした。もう一度試してください")
+                val (row, type) = ok.getOrNull() ?: return@runOnUiThread say(getString(R.string.save_failed))
                 if (update) startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(row, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                else say("ダウンロードに保存しました: $name")
+                else say(getString(R.string.saved_to_downloads, name))
             }
         }
     }

@@ -158,14 +158,14 @@ func (d *Desk) Use() {
 }
 
 // Left は、AIが待つのをやめた後に届いた答えを、一度だけ返す。会話を開き直すと番号が変わるので、同じフォルダの分も渡す。ホームで動くAIには、ほかの会話の分まで渡さない。
-func (d *Desk) Left(talk, dir string) []string {
+func (d *Desk) Left(talk, dir string, ja bool) []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := []string{}
 	for _, c := range d.Cards {
 		if c.Answer != nil && !c.Answer.Told && (c.Talk == talk || !within(d.names.home, dir) && within(c.Dir, dir)) {
 			c.Answer.Told = true
-			out = append(out, fmt.Sprintf("「%s」への答え\n%s", c.Text, c.Answer))
+			out = append(out, trf(ja, "「%s」への答え\n%s", c.Text, c.Answer.format(ja)))
 		}
 	}
 	if len(out) > 0 {
@@ -194,14 +194,14 @@ func (d *Desk) pic(file string) string {
 }
 
 // Put は、AIからの質問か、できたものを机に置く。
-func (d *Desk) Put(c *Card) error {
+func (d *Desk) Put(c *Card, ja bool) error {
 	for i, it := range c.Items {
 		if it.Path == "" {
 			continue
 		}
 		n, err := d.fence.Resolve(it.Path)
 		if err != nil {
-			return fmt.Errorf("%s: %w", it.Path, err)
+			return fmt.Errorf("%s: %s", it.Path, errText(ja, err))
 		}
 		k := KDir
 		if !n.info.IsDir() {
@@ -297,16 +297,18 @@ func (d *Desk) Wait(r *http.Request, id string, limit time.Duration) (*Answer, e
 }
 
 // String は、AIが読む形。
-func (a *Answer) String() string {
+func (a *Answer) String() string { return a.format(cliJa()) }
+
+func (a *Answer) format(ja bool) string {
 	var l []string
 	if len(a.Pick) > 0 {
-		l = append(l, "選んだもの: "+strings.Join(a.Pick, "、"))
+		l = append(l, tr(ja, "選んだもの: ")+strings.Join(a.Pick, tr(ja, "、")))
 	}
 	if a.Text != "" {
-		l = append(l, "ことば: "+a.Text)
+		l = append(l, tr(ja, "ことば: ")+a.Text)
 	}
 	if len(a.Sent) > 0 {
-		l = append(l, "ページから: "+string(a.Sent))
+		l = append(l, tr(ja, "ページから: ")+string(a.Sent))
 	}
 	return strings.Join(l, "\n")
 }
@@ -387,6 +389,8 @@ func (s *Server) handleDesk(w http.ResponseWriter, r *http.Request) {
 func (d *Desk) known() bool { return d.Used > 0 || len(d.Cards) > 0 }
 
 func (s *Server) handleNews(w http.ResponseWriter, r *http.Request) {
+	ja := reqJa(r)
+	w.Header().Set("Vary", "Accept-Language")
 	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
 	d := s.desk
 	if since > d.count() { // PC側の記録が作り直された
@@ -396,6 +400,11 @@ func (s *Server) handleNews(w http.ResponseWriter, r *http.Request) {
 		out := []News{}
 		for _, n := range d.News {
 			if n.N > since {
+				if !ja && n.Text == "ホーム" {
+					if c := d.card(n.ID); c == nil || c.Dir == "" || c.Dir == d.names.home {
+						n.Text = tr(ja, "ホーム")
+					}
+				}
 				out = append(out, n)
 			}
 		}
@@ -416,7 +425,7 @@ func (d *Desk) count() int64 { d.mu.Lock(); defer d.mu.Unlock(); return d.N }
 func readBody(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
 		log.Print("read body: ", err)
-		http.Error(w, "届いた内容を読めませんでした。もう一度送ってください", http.StatusBadRequest)
+		http.Error(w, tr(reqJa(r), "届いた内容を読めませんでした。もう一度送ってください"), http.StatusBadRequest)
 		return false
 	}
 	return true
@@ -433,7 +442,7 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	heard, err := s.desk.Reply(in.ID, Answer{Pick: in.Pick, Text: strings.TrimSpace(in.Text)})
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		http.Error(w, errText(reqJa(r), err), http.StatusNotFound)
 		return
 	}
 	sendJSON(w, map[string]any{"heard": heard})
@@ -447,8 +456,9 @@ const pcHeader = "X-Mado-Key"
 func (s *Server) pcKey() string { return s.sign("mado command") }
 
 func (s *Server) handlePC(w http.ResponseWriter, r *http.Request) {
+	ja := reqJa(r)
 	if r.Header.Get("X-Forwarded-For") != "" || !hmac.Equal([]byte(r.Header.Get(pcHeader)), []byte(s.pcKey())) {
-		http.Error(w, "PCの中の mado コマンドだけが使えます", http.StatusForbidden)
+		http.Error(w, tr(ja, "PCの中の mado コマンドだけが使えます"), http.StatusForbidden)
 		return
 	}
 	switch strings.TrimPrefix(r.URL.Path, "/pc/") {
@@ -457,14 +467,14 @@ func (s *Server) handlePC(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, nil)
 	case "left":
 		q := r.URL.Query()
-		sendJSON(w, s.desk.Left(q.Get("talk"), q.Get("dir")))
+		sendJSON(w, s.desk.Left(q.Get("talk"), q.Get("dir"), ja))
 	case "card":
 		var c Card
 		if !readBody(w, r, 256<<10, &c) {
 			return
 		}
-		if err := s.desk.Put(&c); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if err := s.desk.Put(&c, ja); err != nil {
+			http.Error(w, errText(ja, err), http.StatusBadRequest)
 			return
 		}
 		sendJSON(w, c)
@@ -472,7 +482,7 @@ func (s *Server) handlePC(w http.ResponseWriter, r *http.Request) {
 		sec, _ := strconv.Atoi(r.URL.Query().Get("t"))
 		a, err := s.desk.Wait(r, r.URL.Query().Get("id"), time.Duration(sec)*time.Second)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
+			http.Error(w, errText(ja, err), http.StatusNotFound)
 			return
 		}
 		sendJSON(w, a)

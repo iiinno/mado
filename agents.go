@@ -48,7 +48,7 @@ type field struct {
 func (o *object) UnmarshalJSON(b []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
-		return errors.New("設定がJSONのオブジェクトではありません")
+		return errors.New(tr(cliJa(), "設定がJSONのオブジェクトではありません"))
 	}
 	for dec.More() {
 		k, err := dec.Token()
@@ -237,7 +237,7 @@ func (t *agentTool) change(file string, src []byte, bin string, on bool) error {
 	}
 	claude, err := exec.LookPath("claude")
 	if err != nil {
-		return errors.New("claude コマンドが見つかりません")
+		return errors.New(tr(cliJa(), "claude コマンドが見つかりません"))
 	}
 	if t.has(src) {
 		if _, err := run(claude, "mcp", "remove", "--scope", "user", "mado"); err != nil {
@@ -251,8 +251,9 @@ func (t *agentTool) change(file string, src []byte, bin string, on bool) error {
 }
 
 func agents(home, bin, mode string, out io.Writer) error {
+	ja := cliJa()
 	if mode != "" && mode != "on" && mode != "off" {
-		return errors.New("mado agents の後には、on か off を書いてください")
+		return errors.New(tr(ja, "mado agents の後には、on か off を書いてください"))
 	}
 	bad := 0
 	for _, t := range agentTools {
@@ -276,20 +277,23 @@ func agents(home, bin, mode string, out io.Writer) error {
 			}
 			have = on
 		}
-		state := "つながっていません"
+		state := tr(ja, "つながっていません")
 		if have {
-			state = "つながっています"
+			state = tr(ja, "つながっています")
 		}
 		fmt.Fprintf(out, "%-12s %s\n", t.name, state)
 	}
 	switch mode {
 	case "on":
-		fmt.Fprintln(out, "\n新しく始める会話から使えます。")
+		fmt.Fprintln(out, tr(ja, "\n新しく始める会話から使えます。"))
 	case "":
-		fmt.Fprintf(out, "\nmado agents on で、すべてのAIにつなぎます。ほかのAIには、MCPサーバーとして %s mcp を登録してください。\n", bin)
+		fmt.Fprintf(out, tr(ja, "\nmado agents on で、すべてのAIにつなぎます。ほかのAIには、MCPサーバーとして %s mcp を登録してください。\n"), bin)
 	}
-	if bad > 0 {
-		return fmt.Errorf("%d件を書き換えられませんでした", bad)
+	if bad == 1 {
+		return errors.New(tr(ja, "1件を書き換えられませんでした"))
+	}
+	if bad > 1 {
+		return errors.New(trf(ja, "%d件を書き換えられませんでした", bad))
 	}
 	return nil
 }

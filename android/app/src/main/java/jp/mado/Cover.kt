@@ -68,7 +68,7 @@ class Cover(context: Context) : FrameLayout(context) {
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (height > 0) dp(height) else LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
 
     private fun text(size: Float, bold: Boolean = false) = TextView(context).apply {
-        textLocale = Locale.JAPAN
+        textLocale = Locale.getDefault()
         if (Build.VERSION.SDK_INT >= 33) lineBreakWordStyle = LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE // ことばの途中で折らない
         textSize = size
         setLineSpacing(0f, 1.3f)

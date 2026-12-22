@@ -46,8 +46,6 @@ func shape(need []string, props schema) schema {
 	return schema{"type": "object", "properties": props, "required": need}
 }
 
-var pathList = schema{"type": "array", "items": schema{"type": "string"}, "description": "ファイルかフォルダの絶対パス"}
-
 type tool struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
@@ -67,23 +65,27 @@ type toolArgs struct {
 	beat                        func() // 待っている間、続いていることをAIのアプリに知らせる
 }
 
-var tools = []tool{
-	{"mado_ask", "スマホで答えてもらう", "質問を利用者のスマートフォンに出し、答えが届くまで待って返す。path を付けた案は、見本の絵が付き、開いて見比べてから選べる。利用者は言葉も添えられる。1回に聞くことは1つにし、案は3つ前後にする。" + pageGuide,
-		shape([]string{"question"}, schema{
-			"question": words("聞きたいこと。1文で書く"),
-			"options": schema{"type": "array", "description": "選択肢。言葉だけで答えてもらうときは省く", "items": shape([]string{"label"}, schema{
-				"label": words("選択肢の名前"), "path": words("その案のファイルの絶対パス。言葉だけの選択肢では省く")})},
-			"multiple": schema{"type": "boolean", "description": "いくつも選べるようにする"},
-		}), schema{"readOnlyHint": true, "openWorldHint": false}, (*mcp).ask},
-	{"mado_show", "スマホに知らせる", "利用者のスマートフォンに、ひとことと、できたファイルを知らせる。答えは待たない。" + pageGuide,
-		shape([]string{"message"}, schema{"message": words("何ができたか、何が終わったか。1文で書く"), "paths": pathList}),
-		schema{"readOnlyHint": true, "openWorldHint": false}, (*mcp).show},
-	{"mado_link", "スマホで開けるリンク", "PCのファイル、フォルダ、動いている開発サーバーの画面を、利用者がスマートフォンで開けるリンクにする。返答には、出力をそのまま貼る。",
-		shape([]string{"paths"}, schema{"paths": schema{"type": "array", "items": schema{"type": "string"}, "description": "絶対パス。/a/main.go:42 のように行も指せる。開発サーバーは http://localhost:5173/cart のように書く"}}),
-		schema{"readOnlyHint": true, "openWorldHint": false}, (*mcp).link},
-	{"mado_read", "届いた答えを読む", "mado_ask が待つのをやめた後に届いた答えと、HTMLに利用者が入力した内容を読む。どちらも省くと、まだ読んでいない答えをすべて返す。",
-		shape([]string{}, schema{"id": words("mado_ask が返した番号。答えが届くまで、続けて待つ"), "page": words("HTMLの絶対パス。localStorage と mado.send で残した内容を返す")}),
-		schema{"readOnlyHint": true, "openWorldHint": false}, (*mcp).read},
+func mcpTools(ja bool) []tool {
+	pg := tr(ja, pageGuide)
+	pathList := schema{"type": "array", "items": schema{"type": "string"}, "description": tr(ja, "ファイルかフォルダの絶対パス")}
+	return []tool{
+		{"mado_ask", tr(ja, "スマホで答えてもらう"), tr(ja, "質問を利用者のスマートフォンに出し、答えが届くまで待って返す。path を付けた案は、見本の絵が付き、開いて見比べてから選べる。利用者は言葉も添えられる。1回に聞くことは1つにし、案は3つ前後にする。") + pg,
+			shape([]string{"question"}, schema{
+				"question": words(tr(ja, "聞きたいこと。1文で書く")),
+				"options": schema{"type": "array", "description": tr(ja, "選択肢。言葉だけで答えてもらうときは省く"), "items": shape([]string{"label"}, schema{
+					"label": words(tr(ja, "選択肢の名前")), "path": words(tr(ja, "その案のファイルの絶対パス。言葉だけの選択肢では省く"))})},
+				"multiple": schema{"type": "boolean", "description": tr(ja, "いくつも選べるようにする")},
+			}), schema{"readOnlyHint": true, "openWorldHint": false}, (*mcp).ask},
+		{"mado_show", tr(ja, "スマホに知らせる"), tr(ja, "利用者のスマートフォンに、ひとことと、できたファイルを知らせる。答えは待たない。") + pg,
+			shape([]string{"message"}, schema{"message": words(tr(ja, "何ができたか、何が終わったか。1文で書く")), "paths": pathList}),
+			schema{"readOnlyHint": true, "openWorldHint": false}, (*mcp).show},
+		{"mado_link", tr(ja, "スマホで開けるリンク"), tr(ja, "PCのファイル、フォルダ、動いている開発サーバーの画面を、利用者がスマートフォンで開けるリンクにする。返答には、出力をそのまま貼る。"),
+			shape([]string{"paths"}, schema{"paths": schema{"type": "array", "items": schema{"type": "string"}, "description": tr(ja, "絶対パス。/a/main.go:42 のように行も指せる。開発サーバーは http://localhost:5173/cart のように書く")}}),
+			schema{"readOnlyHint": true, "openWorldHint": false}, (*mcp).link},
+		{"mado_read", tr(ja, "届いた答えを読む"), tr(ja, "mado_ask が待つのをやめた後に届いた答えと、HTMLに利用者が入力した内容を読む。どちらも省くと、まだ読んでいない答えをすべて返す。"),
+			shape([]string{}, schema{"id": words(tr(ja, "mado_ask が返した番号。答えが届くまで、続けて待つ")), "page": words(tr(ja, "HTMLの絶対パス。localStorage と mado.send で残した内容を返す"))}),
+			schema{"readOnlyHint": true, "openWorldHint": false}, (*mcp).read},
+	}
 }
 
 type mcp struct {
@@ -101,9 +103,10 @@ type mcp struct {
 }
 
 func runMCP(dir string, c *Config, home string, args []string) error {
+	ja := cliJa()
 	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
-	agent := fs.String("a", "", "AIの名前。省くと、相手が名乗った名前を使う")
-	wait := fs.Int("t", shortWait, "答えを待つ秒数")
+	agent := fs.String("a", "", tr(ja, "AIの名前。省くと、相手が名乗った名前を使う"))
+	wait := fs.Int("t", shortWait, tr(ja, "答えを待つ秒数"))
 	_ = fs.Parse(args)
 	pc, err := newPC(dir, c)
 	if err != nil {
@@ -165,6 +168,7 @@ func (m *mcp) fail(id json.RawMessage, code int, text string) {
 }
 
 func (m *mcp) take(ctx context.Context, q message) {
+	ja := cliJa()
 	switch q.Method {
 	case "initialize":
 		var p struct {
@@ -176,7 +180,7 @@ func (m *mcp) take(ctx context.Context, q message) {
 			p.ProtocolVersion = "2025-06-18"
 		}
 		m.agent = cmpOr(m.agent, p.ClientInfo.Name)
-		m.send(schema{"id": q.ID, "result": schema{"protocolVersion": p.ProtocolVersion, "capabilities": schema{"tools": schema{}}, "serverInfo": schema{"name": "mado", "title": "mado", "version": version}, "instructions": guide}})
+		m.send(schema{"id": q.ID, "result": schema{"protocolVersion": p.ProtocolVersion, "capabilities": schema{"tools": schema{}}, "serverInfo": schema{"name": "mado", "title": "mado", "version": version}, "instructions": tr(ja, guide)}})
 		m.background.Go(func() {
 			if err := m.pc.call(ctx, "hello", nil, nil); err != nil && ctx.Err() == nil {
 				log.Print(err)
@@ -185,7 +189,7 @@ func (m *mcp) take(ctx context.Context, q message) {
 	case "ping":
 		m.send(schema{"id": q.ID, "result": schema{}})
 	case "tools/list":
-		m.send(schema{"id": q.ID, "result": schema{"tools": tools}})
+		m.send(schema{"id": q.ID, "result": schema{"tools": mcpTools(ja)}})
 	case "tools/call":
 		m.callTool(ctx, q)
 	case "notifications/cancelled":
@@ -199,12 +203,13 @@ func (m *mcp) take(ctx context.Context, q message) {
 		}
 	default:
 		if q.ID != nil {
-			m.fail(q.ID, -32601, "ない命令です: "+q.Method)
+			m.fail(q.ID, -32601, tr(ja, "ない命令です: ")+q.Method)
 		}
 	}
 }
 
 func (m *mcp) callTool(ctx context.Context, q message) {
+	ja := cliJa()
 	var p struct {
 		Name      string
 		Arguments toolArgs
@@ -214,9 +219,10 @@ func (m *mcp) callTool(ctx context.Context, q message) {
 		m.fail(q.ID, -32602, err.Error())
 		return
 	}
-	i := slices.IndexFunc(tools, func(t tool) bool { return t.Name == p.Name })
+	list := mcpTools(ja)
+	i := slices.IndexFunc(list, func(t tool) bool { return t.Name == p.Name })
 	if i < 0 {
-		m.fail(q.ID, -32602, "ない道具です: "+p.Name)
+		m.fail(q.ID, -32602, tr(ja, "ない道具です: ")+p.Name)
 		return
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -227,7 +233,7 @@ func (m *mcp) callTool(ctx context.Context, q message) {
 	beats := 0
 	p.Arguments.beat = func() {
 		if beats++; p.Meta.ProgressToken != nil {
-			m.send(schema{"method": "notifications/progress", "params": schema{"progressToken": p.Meta.ProgressToken, "progress": beats, "message": "スマホの答えを待っています"}})
+			m.send(schema{"method": "notifications/progress", "params": schema{"progressToken": p.Meta.ProgressToken, "progress": beats, "message": tr(ja, "スマホの答えを待っています")}})
 		}
 	}
 	m.background.Go(func() {
@@ -237,17 +243,17 @@ func (m *mcp) callTool(ctx context.Context, q message) {
 			delete(m.calls, id)
 			m.callMu.Unlock()
 		}()
-		out, err := tools[i].do(m, ctx, p.Arguments)
+		out, err := list[i].do(m, ctx, p.Arguments)
 		if ctx.Err() != nil { // 取り消された呼び出しには、何も返さない決まり
 			return
 		}
 		if err != nil {
-			out = err.Error()
+			out = errText(ja, err)
 		} else if p.Name != "mado_read" {
 			if late, err := m.left(ctx); err != nil {
 				log.Print(err)
 			} else if late != "" {
-				out += "\n\n前の質問への答えが、スマホから届いている。\n" + late
+				out += tr(ja, "\n\n前の質問への答えが、スマホから届いている。\n") + late
 			}
 		}
 		m.send(schema{"id": q.ID, "result": schema{"content": []schema{{"type": "text", "text": out}}, "isError": err != nil}})
@@ -268,7 +274,7 @@ func (m *mcp) put(ctx context.Context, c *Card) error {
 func (m *mcp) ask(ctx context.Context, a toolArgs) (string, error) {
 	c := Card{Ask: true, Text: strings.TrimSpace(a.Question), Many: a.Multiple}
 	if c.Text == "" {
-		return "", errors.New("question に、聞きたいことを書いてください")
+		return "", errors.New(tr(cliJa(), "question に、聞きたいことを書いてください"))
 	}
 	for _, o := range a.Options {
 		c.Items = append(c.Items, Item{Name: o.Label, Path: m.abs(o.Path)})
@@ -280,7 +286,8 @@ func (m *mcp) ask(ctx context.Context, a toolArgs) (string, error) {
 }
 
 func (m *mcp) show(ctx context.Context, a toolArgs) (string, error) {
-	c := Card{Text: cmpOr(strings.TrimSpace(a.Message), "できました")}
+	ja := cliJa()
+	c := Card{Text: cmpOr(strings.TrimSpace(a.Message), tr(ja, "できました"))}
 	for _, p := range a.Paths {
 		c.Items = append(c.Items, Item{Path: m.abs(p)})
 	}
@@ -288,19 +295,20 @@ func (m *mcp) show(ctx context.Context, a toolArgs) (string, error) {
 		return "", err
 	}
 	if len(a.Paths) == 0 {
-		return "スマホに知らせた。", nil
+		return tr(ja, "スマホに知らせた。"), nil
 	}
 	l, err := m.links(a.Paths)
-	return "スマホに知らせた。返答には、次のリンクを貼る。\n" + strings.Join(l, "\n"), err
+	return tr(ja, "スマホに知らせた。返答には、次のリンクを貼る。\n") + strings.Join(l, "\n"), err
 }
 
 func (m *mcp) link(_ context.Context, a toolArgs) (string, error) {
+	ja := cliJa()
 	if len(a.Paths) == 0 {
-		return "", errors.New("paths に、絶対パスか http://localhost のURLを書いてください")
+		return "", errors.New(tr(ja, "paths に、絶対パスか http://localhost のURLを書いてください"))
 	}
 	l, err := m.links(a.Paths)
 	if err != nil && len(l) > 0 { // 開けるものだけでも渡す
-		return strings.Join(l, "\n") + "\n\n開けないもの\n" + err.Error(), nil
+		return strings.Join(l, "\n") + tr(ja, "\n\n開けないもの\n") + err.Error(), nil
 	}
 	return strings.Join(l, "\n"), err
 }
@@ -314,7 +322,7 @@ func (m *mcp) read(ctx context.Context, a toolArgs) (string, error) {
 		return string(rawJSON(v)), err
 	}
 	late, err := m.left(ctx)
-	return cmpOr(late, "まだ読んでいない答えはない。"), err
+	return cmpOr(late, tr(cliJa(), "まだ読んでいない答えはない。")), err
 }
 
 func (m *mcp) abs(p string) string {
@@ -326,16 +334,17 @@ func (m *mcp) abs(p string) string {
 
 // await は、答えが届くまで待つ。サーバーが入れ替わっても、質問は残っているので待ち直す。
 func (m *mcp) await(ctx context.Context, id string, beat func()) (string, error) {
+	ja := cliJa()
 	end := time.Now().Add(time.Duration(m.wait) * time.Second)
 	for {
 		left := int((time.Until(end) + time.Second - 1) / time.Second) // 端数は切り上げ、必ず一度は聞く
 		if left <= 0 {
-			return "まだ答えがない(番号 " + id + ")。進められる作業があれば先に進め、mado_read にこの番号を渡して続けて待つ。待たずに返答を終えるなら、スマホで答えた後に、この会話へひとこと送ってもらうよう利用者に伝える。", nil
+			return trf(ja, "まだ答えがない(番号 %s)。進められる作業があれば先に進め、mado_read にこの番号を渡して続けて待つ。待たずに返答を終えるなら、スマホで答えた後に、この会話へひとこと送ってもらうよう利用者に伝える。", id), nil
 		}
 		var a *Answer
 		err := m.pc.call(ctx, "wait?id="+url.QueryEscape(id)+"&t="+strconv.Itoa(min(left, 20)), nil, &a)
 		if a != nil {
-			return a.String(), nil
+			return a.format(ja), nil
 		}
 		if ctx.Err() != nil {
 			return "", ctx.Err()
@@ -355,7 +364,7 @@ type PC struct{ listen, key string }
 func newPC(dir string, c *Config) (*PC, error) {
 	key, err := os.ReadFile(filepath.Join(dir, "data", "key"))
 	if err != nil {
-		return nil, fmt.Errorf("mado setup がまだ済んでいません: %w", err)
+		return nil, fmt.Errorf(tr(cliJa(), "mado setup がまだ済んでいません: %w"), err)
 	}
 	return &PC{c.Listen, (&Server{key: key}).pcKey()}, nil
 }
@@ -373,14 +382,15 @@ func (pc *PC) call(ctx context.Context, name string, in, out any) error {
 		return err
 	}
 	req.Header.Set(pcHeader, pc.key)
+	req.Header.Set("Accept-Language", cliLang())
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w (%v)", errAway, err)
+		return awayError{err}
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(res.Body)
 	if err != nil {
-		return fmt.Errorf("%w (%v)", errAway, err)
+		return awayError{err}
 	}
 	if res.StatusCode != http.StatusOK {
 		return errors.New(strings.TrimSpace(string(b)))

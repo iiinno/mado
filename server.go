@@ -47,26 +47,28 @@ type Server struct {
 	proxy   http.Handler
 	small   func(http.Handler) http.HandlerFunc // 圧縮して送る
 
-	build  string // 画面側ファイルの版。中身が変わればURLも変わる
-	vendor string // 外部の部品だけの版。画面を直しても変わらず、端末に残せる
-	shell  []byte
-	web    fs.FS
+	build   string // 画面側ファイルの版。中身が変わればURLも変わる
+	vendor  string // 外部の部品だけの版。画面を直しても変わらず、端末に残せる
+	shell   []byte
+	shellEn []byte
+	web     fs.FS
 }
 
 const appCSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; " +
 	"media-src 'self'; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'%s; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
-func fail(w http.ResponseWriter, err error) {
+func fail(w http.ResponseWriter, r *http.Request, err error) {
+	ja := reqJa(r)
 	switch {
 	case errors.Is(err, errOutside), errors.Is(err, errSecret):
-		http.Error(w, err.Error(), http.StatusForbidden)
+		http.Error(w, errText(ja, err), http.StatusForbidden)
 	case errors.Is(err, fs.ErrNotExist):
-		http.Error(w, "ファイルが見つかりません", http.StatusNotFound)
+		http.Error(w, tr(ja, "ファイルが見つかりません"), http.StatusNotFound)
 	case errors.Is(err, fs.ErrPermission):
-		http.Error(w, "PC側で読み取りが許可されていません", http.StatusForbidden)
+		http.Error(w, tr(ja, "PC側で読み取りが許可されていません"), http.StatusForbidden)
 	default:
 		log.Print(err)
-		http.Error(w, "PCでこのファイルを読めませんでした。少し待って、もう一度開いてください", http.StatusInternalServerError)
+		http.Error(w, tr(ja, "PCでこのファイルを読めませんでした。少し待って、もう一度開いてください"), http.StatusInternalServerError)
 	}
 }
 
@@ -102,7 +104,9 @@ func (s *Server) prepareWeb(web fs.FS) error {
 	fmt.Fprint(h, s.names.home, "\n", s.names.projects, s.servers.gates) // 端末に残した画面の枠も、設定に合わせて入れ替える
 	s.web, s.build, s.vendor = web, fmt.Sprintf("%x", h.Sum64()), fmt.Sprintf("%x", vendor.Sum64())
 	page, err := fs.ReadFile(web, "index.html")
-	s.shell = []byte(strings.NewReplacer("__BUILD__", s.build, "__VENDOR__", s.vendor, "__HOME__", html.EscapeString(s.names.home), "__PROJECTS__", html.EscapeString(s.names.projects), "__TAKEN__", strings.Join(taken, " ")).Replace(string(page)))
+	built := strings.NewReplacer("__BUILD__", s.build, "__VENDOR__", s.vendor, "__HOME__", html.EscapeString(s.names.home), "__PROJECTS__", html.EscapeString(s.names.projects), "__TAKEN__", strings.Join(taken, " ")).Replace(string(page))
+	s.shell = []byte(built)
+	s.shellEn = []byte(strings.Replace(built, `<html lang="ja">`, `<html lang="en">`, 1))
 	return err
 }
 
@@ -116,8 +120,13 @@ func (s *Server) Handler() http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Vary", "Accept-Language")
 		w.Header().Set("Content-Security-Policy", fmt.Sprintf(appCSP, frames))
-		w.Write(s.shell)
+		if reqJa(r) {
+			w.Write(s.shell)
+		} else {
+			w.Write(s.shellEn)
+		}
 	}
 	// どのパスを指すかは画面側が読み取る。開いているサイトが枠の中で移ってきたときは、行き先を親の画面へ伝え、サイトのフォルダの中で開き直す
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -149,8 +158,19 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("/sw.js", static("sw.js", "no-cache"))
 	mux.HandleFunc("/manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
+		b, err := fs.ReadFile(s.web, "manifest.webmanifest")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		out := strings.ReplaceAll(string(b), "__BUILD__", s.build)
+		if !reqJa(r) {
+			out = strings.NewReplacer(`"description": "PCのファイルを開く窓"`, `"description": "`+tr(false, "PCのファイルを開く窓")+`"`, `"lang": "ja"`, `"lang": "en"`).Replace(out)
+		}
 		w.Header().Set("Content-Type", "application/manifest+json")
-		static("manifest.webmanifest", "no-cache")(w, r)
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Vary", "Accept-Language")
+		io.WriteString(w, out)
 	})
 	// 更新の直後は、古い画面が前の版のURLで部品を取りに来る。今の版を返し、保存はさせない。
 	assets := func(prefix, dir, now string) {
@@ -214,7 +234,7 @@ func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
 		err = errOutside
 	}
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	rawHeaders(w)
@@ -234,11 +254,11 @@ func (s *Server) appVersion() int {
 func (s *Server) handleApp(w http.ResponseWriter, r *http.Request) {
 	apk, err := os.ReadFile(s.app)
 	if err != nil {
-		http.Error(w, "アプリがまだありません。PCで make apk を実行してください", http.StatusNotFound)
+		http.Error(w, tr(reqJa(r), "アプリがまだありません。PCで make apk を実行してください"), http.StatusNotFound)
 		return
 	}
 	if apk, err = stamp(apk, "https://"+s.host); err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
@@ -257,14 +277,15 @@ func inert(ct string) string {
 
 func (s *Server) handleDoc(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	w.Header().Set("Vary", "Accept-Language")
 	n, err := s.fence.Resolve(q.Get("p"))
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
-	d, err := s.buildDoc(n, q.Has("source"))
+	d, err := s.buildDoc(n, q.Has("source"), reqJa(r))
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	if d.Kind == KDir && !s.fence.isRoot(n.path) {
@@ -285,7 +306,7 @@ func (s *Server) handleChunk(w http.ResponseWriter, r *http.Request) {
 		err = errOutside
 	}
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	from, end := int64(-1), n.info.Size()
@@ -295,12 +316,12 @@ func (s *Server) handleChunk(w http.ResponseWriter, r *http.Request) {
 		end, err = strconv.ParseInt(v, 10, 64)
 	}
 	if err != nil || end < 0 || (q.Has("from") && from < 0) {
-		http.Error(w, "読み出す位置が正しくありません", http.StatusBadRequest)
+		http.Error(w, tr(reqJa(r), "読み出す位置が正しくありません"), http.StatusBadRequest)
 		return
 	}
 	c, err := readChunk(n, from, end)
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	sendJSON(w, c)
@@ -311,6 +332,8 @@ var recentGroups = map[string][]Kind{
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
+	ja := reqJa(r)
+	w.Header().Set("Vary", "Accept-Language")
 	q := r.URL.Query()
 	snap := s.index.Current()
 	if q.Has("fresh") || snap.started.IsZero() {
@@ -333,7 +356,11 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	}
 	names := map[string]string{}
 	for _, p := range s.places {
-		names[p.Path] = p.Name
+		name := p.Name
+		if p.Path == s.names.home && (name == "ホーム" || name == "Home") {
+			name = tr(ja, "ホーム")
+		}
+		names[p.Path] = name
 	}
 	s.desk.mu.Lock()
 	agents := s.desk.known()
@@ -390,7 +417,7 @@ func (s *Server) pastedPath(q string) (*Node, int) {
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
 	if len(q) > 4096 {
-		http.Error(w, "検索語が長すぎます", http.StatusBadRequest)
+		http.Error(w, tr(reqJa(r), "検索語が長すぎます"), http.StatusBadRequest)
 		return
 	}
 	snap := s.index.Current()
@@ -418,7 +445,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("p")
 	if _, err := s.fence.Resolve(p); err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")

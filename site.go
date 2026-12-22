@@ -228,13 +228,13 @@ func sitePart(r *http.Request) (string, bool) {
 func (s *Server) fromSite(w http.ResponseWriter, r *http.Request, from string) {
 	token, scope, file, ok := s.readToken(from)
 	if !ok {
-		http.Error(w, "リンクが無効です", http.StatusForbidden)
+		http.Error(w, tr(reqJa(r), "リンクが無効です"), http.StatusForbidden)
 		return
 	}
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	n, err := s.findPart(filepath.Dir(file), r.URL.Path, scope)
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	to := token + escape(n.path)
@@ -282,17 +282,17 @@ func (s *Server) pageOf(dir string) (page string, raw bool) {
 }
 
 // sitePage は、HTMLを開くときに実際に見せるページを返す。ビルド前のHTMLなら、隣にあるビルド済みのものを選ぶ。
-func (s *Server) sitePage(n *Node) (page *Node, note string) {
+func (s *Server) sitePage(n *Node, ja bool) (page *Node, note string) {
 	if !needsBuild(n.real) {
 		return n, ""
 	}
 	if p, raw := s.pageOf(filepath.Dir(n.path)); p != "" && !raw {
 		if built, err := s.fence.Resolve(p); err == nil {
 			rel, _ := under(filepath.Dir(n.path), p)
-			return built, "ビルド済みの " + rel + " を表示しています"
+			return built, trf(ja, "ビルド済みの %s を表示しています", rel)
 		}
 	}
-	return nil, "このHTMLはビルド前のもので、そのままではブラウザで動きません。PCで npm run build などを実行すると、できたページをここに表示します。"
+	return nil, tr(ja, "このHTMLはビルド前のもので、そのままではブラウザで動きません。PCで npm run build などを実行すると、できたページをここに表示します。")
 }
 
 // ---- 部品の更新 ----

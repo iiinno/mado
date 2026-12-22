@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_in_mado">madoで開く</string>
+
+    <string name="guide_title">PCのmadoから入れてください</string>
+    <string name="guide_body">このアプリには、つなぐPCがまだ設定されていません。PCで mado setup を実行し、表示されたQRコードを読み取って、開いた画面の「アプリを入れる」を押してください。そのまま上書きできます。</string>
+    <string name="close">閉じる</string>
+
+    <string name="files_summary">PCのファイル</string>
+    <string name="read_only">読むことだけができます</string>
+    <string name="cant_connect_pc">PCに接続できません</string>
+    <string name="cant_connect_pc_check">PCに接続できません。PCの電源が入っていて、スリープしていないか確かめてください。</string>
+    <string name="new_files">新しいファイル</string>
+
+    <string name="tailscale_needs_auth">Tailscaleの管理画面で、この端末の承認が必要です。</string>
+
+    <string name="connect_pc_title">PCにつなぐ</string>
+    <string name="connect_pc_body">スマホのTailscaleはオフです。このアプリの中だけでつなげば、オフのままで使えます。初回だけ、ブラウザでTailscaleにログインします。</string>
+    <string name="connect_builtin">このアプリだけでつなぐ</string>
+    <string name="open_tailscale">Tailscaleアプリを開く</string>
+    <string name="waiting_login_title">ログインを待っています</string>
+    <string name="waiting_login_body">ブラウザでTailscaleにログインし、この端末の追加を許可してください。終わったら、このアプリに戻ります。</string>
+    <string name="open_login_page">ログインページを開く</string>
+    <string name="cancel">やめる</string>
+    <string name="tailscale_failed_title">Tailscaleにつなげませんでした</string>
+    <string name="tailscale_failed_body">もう一度つなぐか、Tailscaleアプリの側で接続を確かめてください。</string>
+    <string name="reconnect">もう一度つなぐ</string>
+    <string name="connecting_pc">PCにつないでいます</string>
+    <string name="connecting_slow">時間がかかっています。PCの電源が入っていて、スリープしていないか確かめてください。</string>
+    <string name="cant_open_tailscale">Tailscaleアプリを開けません</string>
+
+    <string name="enable_builtin">このアプリだけでもつながるようにする</string>
+    <string name="sign_out_builtin">アプリの中のTailscaleからログアウト</string>
+    <string name="sign_out_confirm">アプリの中のTailscaleからログアウトします。次に使うときは、もう一度ログインします。</string>
+    <string name="sign_out">ログアウト</string>
+    <string name="open_links_setting">madoのリンクをこのアプリで開く設定</string>
+    <string name="connected_builtin">アプリの中のTailscaleで接続中</string>
+    <string name="connected_device">スマホのTailscaleで接続中</string>
+    <string name="ai_app_title">使っているAIアプリ</string>
+    <string name="check_pc_awake">PCの電源が入っていて、スリープしていないか確かめてください。</string>
+    <string name="no_file_picker">ファイルを選ぶアプリがありません</string>
+    <string name="no_app_to_open">開けるアプリがありません</string>
+    <string name="downloading_update">新しいバージョンをダウンロードしています</string>
+    <string name="saving_file">保存しています: %1$s</string>
+    <string name="save_failed">保存できませんでした。もう一度試してください</string>
+    <string name="saved_to_downloads">ダウンロードに保存しました: %1$s</string>
+
+    <string name="channel_ask">AIからの質問</string>
+    <string name="channel_ask_desc">AIが答えを待っているとき</string>
+    <string name="channel_done">できたもの</string>
+    <string name="channel_done_desc">作業が終わったときと、見てほしいものができたとき</string>
+    <string name="channel_stay">PCとの接続</string>
+    <string name="channel_stay_desc">知らせを受け取るためにつないでいる間</string>
+    <string name="connected_to_pc">PCとつながっています</string>
+    <string name="waiting_for_reply">答えを待っています</string>
+    <string name="results">できたもの</string>
+    <string name="reply_with_text">ことばで答える</string>
+    <string name="reply_to_ai">AIへの答え</string>
+    <string name="open_ai_app">AIアプリを開く</string>
+    <string name="sent_to_ai">AIに伝えました</string>
+    <string name="sending">送っています</string>
+    <string name="ai_not_waiting_tap">AIはいま待っていません。押すと、答えをAIアプリに渡せます</string>
+    <string name="send_failed_tap">送れませんでした。押すと、書いた答えの続きから送れます</string>
+</resources>

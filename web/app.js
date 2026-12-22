@@ -1,4 +1,4 @@
-import { $, $$, asset, esc, base, dirname, urlOf, pathOf, rawURL, icon, store, toast, api, post, getDoc, native, isFile, localOf, why, away, AWAY } from "./util.js";
+import { $, $$, asset, esc, base, dirname, urlOf, pathOf, rawURL, icon, store, toast, api, post, getDoc, native, isFile, localOf, why, away, AWAY, ja, lang, t } from "./util.js";
 import { Track, Speed, spring, reduced, tick, FAST, BASE } from "./motion.js";
 import { badge, busy } from "./shapes.js";
 import { HOME, pref, setPref, applyPref, placeName, short, row, crumbs, endCrumbs, hero, home, setPhone, views, paintDoc, redrawCharts, listed, scriptRows, flash, colorOf, dye, night, isDark } from "./views.js";
@@ -46,7 +46,7 @@ class Screen {
     this.line = line; this.peek = peek; // 前後のファイルの並びと、まだ隣から覗かせているだけか
     this.route = route; this.key = route.path; this.kind = kind; this.off = []; this.live = null; this.dead = false;
     this.el = document.createElement("section");
-    this.el.className = "screen off"; this.el.tabIndex = -1; this.el.setAttribute("aria-label", nameOf(this) || "トップ画面"); this.el.dataset.kind = kind;
+    this.el.className = "screen off"; this.el.tabIndex = -1; this.el.setAttribute("aria-label", nameOf(this) || t("トップ画面")); this.el.dataset.kind = kind;
     this.el.innerHTML = `<div class="body"></div><div class="foot"></div>`;
     this.body = this.el.firstChild;
     this.el.addEventListener("scroll", () => onScroll(this), { passive: true });
@@ -93,15 +93,15 @@ class Screen {
   waits(n) { this.slow = n; syncBusy(); }
   fail(e) {
     if (!this.key && this.shown) return home.stale(this, true);
-    const lost = away(e) || !("status" in e) && /import|fetch/i.test(e.message), gone = e.status === 404 && this.kind !== "server", off = e.status === 404 && !gone, out = gone || (e.status === 403 && !!this.key), far = e.status === 403 && /設定になっていない/.test(e.message); // 見せる範囲の外では、上のフォルダも開けない
+    const lost = away(e) || !("status" in e) && /import|fetch/i.test(e.message), gone = e.status === 404 && this.kind !== "server", off = e.status === 404 && !gone, out = gone || (e.status === 403 && !!this.key), far = e.status === 403 && (/設定になっていない/.test(e.message) || e.message.includes(t("madoで見せる設定になっていない場所です"))); // 見せる範囲の外では、上のフォルダも開けない
     this.failed = !gone;
     // つながらないだけなら、間を少しずつあけて自分で読み直す
     if (off || lost) this.later(off ? 2000 : Math.min(30000, 3000 * 2 ** (this.tries = (this.tries || 0) + 1) / 2));
     const say = why(e); if (this.told === say) return; this.told = say; this.drawn = false;
     // 見出しで起きたことを、本文で原因か次の手を言う
-    const [head, text] = off ? ["サーバーが止まっています", "PCで動かすと、自動で開きます。"] : gone ? ["見つかりません", "移動したか、名前が変わったか、削除された可能性があります。"] : e.status === 403 ? ["表示できません", say] : lost ? ["PCに接続できません", (e.status ? e.message : AWAY) + "つながると、自動で開きます。"] : ["うまく表示できません", say];
-    this.body.innerHTML = (this.key ? (isFile(this.key) ? hero(this.key) : hero("", "", this.kind === "ai" ? "AIから" : "localhost" + this.key)) : "") + `<div class="empty" role="alert"><h1>${head}</h1><p>${esc(text)}</p>
-      <button class="btn">${far ? "トップ画面へ" : out ? "入っているフォルダを開く" : "もう一度読み込む"}</button><div class="starts"></div></div>`;
+    const [head, text] = off ? [t("サーバーが止まっています"), t("PCで動かすと、自動で開きます。")] : gone ? [t("見つかりません"), t("移動したか、名前が変わったか、削除された可能性があります。")] : e.status === 403 ? [t("表示できません"), say] : lost ? [t("PCに接続できません"), t("{reason}つながると、自動で開きます。", { reason: e.status ? say : AWAY })] : [t("うまく表示できません"), say];
+    this.body.innerHTML = (this.key ? (isFile(this.key) ? hero(this.key) : hero("", "", this.kind === "ai" ? t("AIから") : "localhost" + this.key)) : "") + `<div class="empty" role="alert"><h1>${head}</h1><p>${esc(text)}</p>
+      <button class="btn">${far ? t("トップ画面へ") : out ? t("入っているフォルダを開く") : t("もう一度読み込む")}</button><div class="starts"></div></div>`;
     if (off) restart(this);
     this.body.classList.add("in");
     $(".btn", this.el).onclick = () => { if (far) return up(""); if (out && this.key) return up(); this.failed = false; this.told = ""; this.load(places[at]); };
@@ -112,13 +112,13 @@ class Screen {
     clearTimeout(this.retry); this.retry = setTimeout(go, ms); this.whileLive(() => clearTimeout(this.retry));
   }
   // 開いた後にすること。隣から覗かせているうちは、履歴に残さない
-  arrive() { if (this.doc && this.doc.k !== "dir") remember(this.doc); if (this.ask && this === top()) chip(this, "この案にする", () => decide(this), 0); }
+  arrive() { if (this.doc && this.doc.k !== "dir") remember(this.doc); if (this.ask && this === top()) chip(this, t("この案にする"), () => decide(this), 0); }
   // 枠の中のHTMLが動いた。最後まで読んだら、次のファイルを出す
   heard(end = false) {
     this.stir = true; tell();
     if (end === !!this.ended) return;
     this.ended = end; const e = end && !this.ask && near(this, 1);
-    if (e) this.offer(`次は ${base(e[0])}`, () => turn(1, "Y"), 6000);
+    if (e) this.offer(t("次は {name}", { name: base(e[0]) }), () => turn(1, "Y"), 6000);
   }
   touch({ k, x, y, edge }) { if (this !== top() || moving) return; k === "start" ? pull.start(this, x, y, edge) : k === "move" ? pull.move(x, y, edge) : pull.end(k === "end"); }
   renamed() { if (this !== top()) return; history.replaceState(history.state, "", "/localhost" + this.key + this.where); if (!moving) setBar(this, 0); }
@@ -155,7 +155,7 @@ class Screen {
     const got = async ({ data }) => {
       if (data === v || !this.live) return;
       v = data;
-      if (data === "gone") { const m = $(".meta", this.el); if (m) m.textContent = "PCから削除されました。前に読んだ内容を表示しています"; return toast("このファイルは、PCから削除されました"); }
+      if (data === "gone") { const m = $(".meta", this.el); if (m) m.textContent = t("PCから削除されました。前に読んだ内容を表示しています"); return toast(t("このファイルは、PCから削除されました")); }
       const el = this.el, end = el.clientHeight + el.scrollTop > el.scrollHeight - 120;
       if (this.stream) { await this.stream.grown(); if (end) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); return; }
       let d; try { d = await getDoc(this.key, { source: this.route.source, fresh: true }); } catch { return; }
@@ -179,7 +179,7 @@ class Screen {
   // 途中まで読んだ文書を開き直したとき、続きへ移るボタンを出す
   resumeOffer() {
     const p = store.get("place", {})[this.key];
-    if (p > 0.02 && this.el.scrollHeight > this.el.clientHeight * 2) { this.lead = true; this.offer("続きから読む", () => glide(this, p * (this.el.scrollHeight - this.el.clientHeight)), 5000); }
+    if (p > 0.02 && this.el.scrollHeight > this.el.clientHeight * 2) { this.lead = true; this.offer(t("続きから読む"), () => glide(this, p * (this.el.scrollHeight - this.el.clientHeight)), 5000); }
   }
   offer(text, run, ms) { if (this === top() || this.live) chip(this, text, run, ms); }
 }
@@ -492,10 +492,10 @@ const pull = puller({ near: cardOf, go: (dir, shift, v) => turn(dir, "Y", shift,
 }
 
 // ---- 下のバー ----
-const nameOf = (s) => (s.kind === "settings" ? "設定" : s.kind === "ai" ? ai.name(s) : s.kind === "server" ? s.title || "localhost" + s.key : s.key ? base(s.key) : "");
+const nameOf = (s) => (s.kind === "settings" ? t("設定") : s.kind === "ai" ? ai.name(s) : s.kind === "server" ? s.title || "localhost" + s.key : s.key ? base(s.key) : "");
 let shownName = null;
 // 待ち印は、いま見ている画面のもの。ほかの画面へ移れば消える
-function syncBusy() { const n = top()?.slow; busy(!!n, n === 2 ? "時間がかかっています。PCがスリープしているかもしれません" : ""); }
+function syncBusy() { const n = top()?.slow; busy(!!n, n === 2 ? t("時間がかかっています。PCがスリープしているかもしれません") : ""); }
 function setBar(s, dir) {
   syncBusy();
   if (fullOn && fullOn !== s) goFull(false);
@@ -505,11 +505,11 @@ function setBar(s, dir) {
   $("#b-up").classList.toggle("none", !path);
   const more = $("#b-more"), ic = path && s.kind !== "ai" ? "dots" : "gear"; more.classList.toggle("none", s.kind === "settings");
   if (more.dataset.ic !== ic) {
-    const first = !more.dataset.ic; more.dataset.ic = ic; more.innerHTML = icon(ic); more.setAttribute("aria-label", ic === "dots" ? "メニュー" : "設定");
+    const first = !more.dataset.ic; more.dataset.ic = ic; more.innerHTML = icon(ic); more.setAttribute("aria-label", ic === "dots" ? t("メニュー") : t("設定"));
     if (!first && !reduced()) more.firstChild.animate([{ scale: 0.4, rotate: "-90deg" }, { scale: 1, rotate: "0deg" }], spring(FAST.stiff, FAST.damp));
   }
-  $("#b-pill").setAttribute("aria-label", path ? `${name}。押すと検索します` : "検索");
-  const html = !path ? `<span class="hint">ファイルを検索</span>` : dot > 0 ? `<span class="stem">${esc(name.slice(0, dot))}</span><span>${esc(name.slice(dot))}</span>` : `<span class="stem">${esc(name)}</span>`;
+  $("#b-pill").setAttribute("aria-label", path ? t("{name}。押すと検索します", { name }) : t("検索"));
+  const html = !path ? `<span class="hint">${t("ファイルを検索")}</span>` : dot > 0 ? `<span class="stem">${esc(name.slice(0, dot))}</span><span>${esc(name.slice(dot))}</span>` : `<span class="stem">${esc(name)}</span>`;
   document.title = path ? name : "mado";
   if (html !== shownName) {
     const old = $("#pill"), neu = old.cloneNode(); neu.innerHTML = html; shownName = html;
@@ -525,13 +525,13 @@ function setBar(s, dir) {
 }
 // 右下はいつもホーム。ホームでは、コピーしたパスを開くボタンになる。
 // その画面でいちばん使う操作は、台の中に置く
-const TOOLS = { toc: ["toc", "目次"], find: ["search", "この中を検索"], tail: ["end", "末尾へ移動"] };
+const TOOLS = { toc: ["toc", t("目次")], find: ["search", t("この中を検索")], tail: ["end", t("末尾へ移動")] };
 const toolOf = (s) => (s.stream ? "tail" : s.doc?.toc?.length > 1 ? "toc" : ["md", "code", "text", "table"].includes(s.kind) ? "find" : "");
 const fab = $("#b-fab"), tool = $("#b-tool"), reading = $("#b-read");
 function syncBar(s) {
-  const t = toolOf(s); if (t !== (tool.dataset.act || "")) { tool.dataset.act = t; tool.classList.toggle("none", !t); if (t) { tool.innerHTML = icon(TOOLS[t][0]); tool.setAttribute("aria-label", TOOLS[t][1]); } }
+  const actName = toolOf(s); if (actName !== (tool.dataset.act || "")) { tool.dataset.act = actName; tool.classList.toggle("none", !actName); if (actName) { tool.innerHTML = icon(TOOLS[actName][0]); tool.setAttribute("aria-label", TOOLS[actName][1]); } }
   const k = s.key ? "home" : "paste"; if (k === fab.dataset.act) return; if (fab.dataset.act && !s.key) swapped = performance.now(); // 戻り切ったときだけ。開いた直後の「戻る」は、間違いに気づいた操作
-  const had = !!fab.dataset.act; fab.dataset.act = k; fab.innerHTML = icon(k); fab.setAttribute("aria-label", s.key ? "トップ画面へ" : "コピーしたパスを開く");
+  const had = !!fab.dataset.act; fab.dataset.act = k; fab.innerHTML = icon(k); fab.setAttribute("aria-label", s.key ? t("トップ画面へ") : t("コピーしたパスを開く"));
   if (reduced()) return;
   had ? fab.firstChild.animate([{ scale: 0.4, rotate: "-90deg" }, { scale: 1, rotate: "0deg" }], spring(FAST.stiff, FAST.damp)) : fab.animate([{ scale: 0, opacity: 0 }, { scale: 1, opacity: 1 }], spring(FAST.stiff, FAST.damp));
 }
@@ -545,7 +545,7 @@ function onScroll(s) {
   if (s !== top() || moving || scrub.drag) return;
   if (s.kind === "ai" && !$("#chip").hidden) toSend(s);
   const y = s.el.scrollTop, d = y - (s.lastY ?? 0);
-  if (s.lead && y > s.el.clientHeight / 2) { s.lead = false; if ($("#chip").textContent === "続きから読む") closeChip(); } // 自分で読み進めたら、誘いは引っ込める
+  if (s.lead && y > s.el.clientHeight / 2) { s.lead = false; if ($("#chip").textContent === t("続きから読む")) closeChip(); } // 自分で読み進めたら、誘いは引っ込める
   if (Math.abs(d) < 8) return;
   s.lastY = y; scrub.show(s);
   if (visualViewport?.scale > 1.05 || !find.hidden) return;
@@ -571,9 +571,9 @@ function section(s) {
 
 // 画面1枚分より遠くへ移ったとき、元の場所へ戻る札を出す
 function wayBack(s, y, to = s.el.scrollTop) {
-  const c = $("#chip"), again = s.back !== undefined && !c.hidden && c.textContent === "元の場所へ"; // 続けて動かしたときは、最初の場所を覚えておく
+  const c = $("#chip"), again = s.back !== undefined && !c.hidden && c.textContent === t("元の場所へ"); // 続けて動かしたときは、最初の場所を覚えておく
   if (!again) s.back = y;
-  if (Math.abs(to - s.back) > s.el.clientHeight) s.offer("元の場所へ", () => glide(s, s.back), 6000);
+  if (Math.abs(to - s.back) > s.el.clientHeight) s.offer(t("元の場所へ"), () => glide(s, s.back), 6000);
 }
 // 遠いときは、手前まで一気に移ってから最後だけ動かす。どちらへ動いたかは分かり、待たせない
 function glide(s, y) {
@@ -599,9 +599,9 @@ const scrub = {
   label(f) {
     const { s } = this, y = f * this.room;
     if (s.kind === "md" && s.doc.toc) return this.heads.findLast((h) => h.y <= y + 80)?.t || base(s.key);
-    if (s.kind === "dir") { const e = s.files[Math.round(f * (s.files.length - 1))]; return e ? (pref.sort === "new" ? new Date(e.t).toLocaleDateString("ja", { month: "long", day: "numeric" }) : base(e.p).slice(0, 18)) : ""; }
+    if (s.kind === "dir") { const e = s.files[Math.round(f * (s.files.length - 1))]; return e ? (pref.sort === "new" ? new Date(e.t).toLocaleDateString(lang, { month: ja ? "long" : "short", day: "numeric" }) : base(e.p).slice(0, 18)) : ""; }
     if (s.kind === "pdf") return $(".count", s.el)?.textContent || "";
-    if (s.doc?.lines) return Math.max(1, Math.round(f * s.doc.lines)).toLocaleString() + "行";
+    if (s.doc?.lines) return t("{line}行", { line: Math.max(1, Math.round(f * s.doc.lines)) });
     return Math.round(f * 100) + "%";
   },
 };
@@ -633,7 +633,7 @@ function closeChip() { clearTimeout(chipT); const c = $("#chip"); if (!c.hidden)
 // 案を選んだ後、「AIに送る」がまだ見えていなければ、そこへ移るボタンを出す
 function toSend(s) {
   const b = $('[data-act="send"]', s.el); if (!b || b.disabled || b.getBoundingClientRect().bottom < innerHeight - 88) return closeChip();
-  if ($("#chip").hidden || $("#chip").matches(".out")) chip(s, "確かめて送る", () => b.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
+  if ($("#chip").hidden || $("#chip").matches(".out")) chip(s, t("確かめて送る"), () => b.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
 }
 
 // ---- 検索 ----
@@ -660,7 +660,7 @@ function putResults(html, enter) {
   if (enter && !reduced()) $$(".row", results).slice(0, 10).forEach((el, i) => el.animate([{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { ...spring(420, 1), delay: i * 16, fill: "backwards" }));
 }
 // 何も入力していないときは、次に開きそうなものを並べる
-const recentRows = (here) => { const seen = seenFiles().filter((e) => e.p !== here).slice(0, 12); return seen.length ? group("最近開いたファイル", seen.map((e) => row(e, { where: true }))) : ""; };
+const recentRows = (here) => { const seen = seenFiles().filter((e) => e.p !== here).slice(0, 12); return seen.length ? group(t("最近開いたファイル"), seen.map((e) => row(e, { where: true }))) : ""; };
 async function suggest(n) {
   const s = top(), here = isFile(s.key) && s.kind !== "dir" ? s.key : "";
   const past = recentRows(here);
@@ -668,22 +668,22 @@ async function suggest(n) {
   if (n !== searchSeq) return;
   const near = d ? d.ls.filter((e) => e.k !== "dir" && e.p !== here && base(e.p)[0] !== ".").sort((a, b) => b.t - a.t).slice(0, 8) : [];
   const fresh = near.length || past ? [] : (store.get("home", {}).made || []).slice(0, 8); // まだ何も開いていないとき
-  putResults((near.length ? group("同じフォルダ", near.map((e) => row(e))) : "") + past + (fresh.length ? group("新しいファイル", fresh.map((e) => row(e, { where: true }))) : "") + (near.length || past ? "" : `<p class="lead-in b">ファイル名とフォルダ名で探せます。空白で区切ると絞り込めます。例: mado readme</p>`), true);
+  putResults((near.length ? group(t("同じフォルダ"), near.map((e) => row(e))) : "") + past + (fresh.length ? group(t("新しいファイル"), fresh.map((e) => row(e, { where: true }))) : "") + (near.length || past ? "" : `<p class="lead-in b">${t("ファイル名とフォルダ名で探せます。空白で区切ると絞り込めます。例: mado readme")}</p>`), true);
 }
 async function runSearch() {
   const text = $("#q").value.trim(), n = ++searchSeq;
   exact = null;
   if (!text) return suggest(n);
   let r; const find = (q) => api(`/api/search?q=${encodeURIComponent(q)}${isFile(top().key) ? "&at=" + encodeURIComponent(top().key) : ""}`), half = text.normalize("NFKC"); // 全角で打たれた英数字は、見つからなければ半角で引き直す
-  const slow = setTimeout(() => n === searchSeq && putResults(`<div class="empty b" role="status"><p>探しています</p></div>`), 500);
-  try { r = await find(text); if (half !== text && !r.exact && !r.server && !r.groups.length) r = await find(half); } catch (e) { if (n === searchSeq) putResults(`<div class="empty b" role="alert"><h1>${away(e) ? "PCに接続できません" : "検索できません"}</h1><p>${esc(e.status === 0 ? AWAY : why(e))}</p></div>`); return; } finally { clearTimeout(slow); }
+  const slow = setTimeout(() => n === searchSeq && putResults(`<div class="empty b" role="status"><p>${t("探しています")}</p></div>`), 500);
+  try { r = await find(text); if (half !== text && !r.exact && !r.server && !r.groups.length) r = await find(half); } catch (e) { if (n === searchSeq) putResults(`<div class="empty b" role="alert"><h1>${away(e) ? t("PCに接続できません") : t("検索できません")}</h1><p>${esc(e.status === 0 ? AWAY : why(e))}</p></div>`); return; } finally { clearTimeout(slow); }
   if (n !== searchSeq) return;
   exact = r.exact ? urlOf(r.exact.p, r.line) : r.server || null;
-  if (r.server) return putResults(group("PCで動いているサーバー", [`<a class="row b" href="${esc(r.server)}" data-p="${r.server.match(/:\d+/)[0]}" data-k="server">${badge("server")}<span><b>${esc(r.server.slice(1))}</b><small>この画面で開く</small></span></a>`]));
+  if (r.server) return putResults(group(t("PCで動いているサーバー"), [`<a class="row b" href="${esc(r.server)}" data-p="${r.server.match(/:\d+/)[0]}" data-k="server">${badge("server")}<span><b>${esc(r.server.slice(1))}</b><small>${t("この画面で開く")}</small></span></a>`]));
   const terms = half.toLowerCase().split(/[\s/]+/).filter(Boolean);
-  putResults((r.exact ? group("このパスのファイル", [row(r.exact, { where: true }).replace(/href="[^"]*"/, `href="${esc(exact)}"`)]) : "") +
+  putResults((r.exact ? group(t("このパスのファイル"), [row(r.exact, { where: true }).replace(/href="[^"]*"/, `href="${esc(exact)}"`)]) : "") +
     (r.groups.map((g, i) => bundle(g, terms, i ? 3 : 5)).join("") ||
-      (r.exact ? "" : `<div class="empty b"><h1>見つかりません</h1><p>ファイル名とフォルダ名から探しています。名前の一部だけでも見つかります。</p></div>${recentRows()}`)));
+      (r.exact ? "" : `<div class="empty b"><h1>${t("見つかりません")}</h1><p>${t("ファイル名とフォルダ名から探しています。名前の一部だけでも見つかります。")}</p></div>${recentRows()}`)));
 }
 // プロジェクト1つ分の結果。名前を押すとそのフォルダを開く。多いときは先頭だけを出し、残りは押したときに足す
 const folded = {};
@@ -692,7 +692,7 @@ function bundle(g, terms, n) {
   const rest = rows.length > Math.min(n, good) + 1 ? rows.splice(Math.min(n, good)) : [];
   folded[p] = rest;
   return `<h2 class="b proj"><a href="${esc(urlOf(p))}" data-p="${esc(p)}" data-k="dir"><b>${esc(placeName(p) || base(p))}</b>${placeName(under) || under === HOME ? "" : `<small>${esc(short(under))}</small>`}</a></h2>
-    <div class="list">${rows.join("")}${rest.length ? `<button class="more b" data-more="${esc(p)}">ほか${rest.length}件${g.n > g.ls.length ? ` (全部で${g.n.toLocaleString()}件)` : ""}</button>` : ""}</div>`;
+    <div class="list">${rows.join("")}${rest.length ? `<button class="more b" data-more="${esc(p)}">${g.n > g.ls.length ? t("ほか{n}件 (全部で{all}件)", { n: rest.length, all: g.n }) : t("ほか{n}件", { n: rest.length })}</button>` : ""}</div>`;
 }
 function unfoldRows(el) {
   const list = el.parentNode, rest = folded[el.dataset.more]; tick();
@@ -701,8 +701,8 @@ function unfoldRows(el) {
 }
 async function openPasted() {
   let text = "";
-  try { text = (await (native ? native.ask("clipboard") : navigator.clipboard.readText())).trim(); } catch { toast("クリップボードを読めません。検索欄に貼り付けてください"); openSearch(); return; }
-  if (!text) return toast("クリップボードは空です");
+  try { text = (await (native ? native.ask("clipboard") : navigator.clipboard.readText())).trim(); } catch { toast(t("クリップボードを読めません。検索欄に貼り付けてください")); openSearch(); return; }
+  if (!text) return toast(t("クリップボードは空です"));
   openText(text.slice(0, 1000));
 }
 // openText は、パスならそのまま開き、違えば検索結果を出す
@@ -730,33 +730,33 @@ function enterFrom(el, url) {
 // どのファイルにも使う操作
 function quick(p, k) {
   const dir = k === "dir", pinned = store.get("pins", []).includes(p + (dir ? "/" : ""));
-  return `<div class="quick">${act("copy", "copy", "パスを<wbr>コピー") + act("share", "share", "共有") + act("pin", "pin", pinned ? "固定中" : "固定").replace('class="act"', `class="act${pinned ? " on" : ""}"`)}${dir ? "" : `<a class="act" href="${esc(rawURL(p))}?save" download>${icon("save")}<span>保存</span></a>`}</div>`;
+  return `<div class="quick">${act("copy", "copy", t("パスを<wbr>コピー")) + act("share", "share", t("共有")) + act("pin", "pin", pinned ? t("固定中") : t("固定")).replace('class="act"', `class="act${pinned ? " on" : ""}"`)}${dir ? "" : `<a class="act" href="${esc(rawURL(p))}?save" download>${icon("save")}<span>${t("保存")}</span></a>`}</div>`;
 }
-const errRow = (s) => (s.errs?.length ? act("errs", "warn", "ページのエラー", s.errs.length + "件") : "");
+const errRow = (s) => (s.errs?.length ? act("errs", "warn", t("ページのエラー"), t("{errs}件", { errs: s.errs.length })) : "");
 function openMenu() {
   if (top().kind === "server") return serverMenu(top()); if (top().kind === "ai") return open("/settings");
   const s = top(), p = s.key, d = s.doc || { k: s.kind };
-  const zoom = `<div class="zoom">${icon("size")}<span>文字の大きさ</span><button data-act="zoom-" aria-label="小さく">−</button><em id="zv">${Math.round(pref.zoom * 100)}%</em><button data-act="zoom+" aria-label="大きく">+</button></div>`;
+  const zoom = `<div class="zoom">${icon("size")}<span>${t("文字の大きさ")}</span><button data-act="zoom-" aria-label="${t("小さく")}">−</button><em id="zv">${Math.round(pref.zoom * 100)}%</em><button data-act="zoom+" aria-label="${t("大きく")}">+</button></div>`;
   const rows = (h) => (h ? `<div class="group">${h}</div>` : "");
   target = { p, k: d.k };
   const isDir = d.k === "dir", text = ["md", "code", "text", "table"].includes(d.k);
   let h = "";
-  const twin = [[-1, "prev", "前"], [1, "next", "次"]].map(([d, id, name]) => { const e = s.photo ? s.photo.near(d) : near(s, d)?.[0]; return e ? `<button class="act" data-act="${id}">${icon(id)}<span><small>${name}の${s.photo ? "画像" : "ファイル"}</small>${esc(base(e))}</span></button>` : ""; }).join("");
-  if (isDir) h += act("sort", "sort", "並び順", pref.sort === "new" ? "新しい順" : "名前順") + (s.files?.some((e) => e.k === "image") ? act("grid", "grid", "画像の並べ方", s.grid ? "タイル" : "リスト") : "") + act("dots", "eye", "隠しファイル", pref.dots ? "表示" : "非表示");
+  const twin = [[-1, "prev", t("前の画像"), t("前のファイル")], [1, "next", t("次の画像"), t("次のファイル")]].map(([dir, id, img, file]) => { const e = s.photo ? s.photo.near(dir) : near(s, dir)?.[0]; return e ? `<button class="act" data-act="${id}">${icon(id)}<span><small>${s.photo ? img : file}</small>${esc(base(e))}</span></button>` : ""; }).join("");
+  if (isDir) h += act("sort", "sort", t("並び順"), pref.sort === "new" ? t("新しい順") : t("名前順")) + (s.files?.some((e) => e.k === "image") ? act("grid", "grid", t("画像の並べ方"), s.grid ? t("タイル") : t("リスト")) : "") + act("dots", "eye", t("隠しファイル"), pref.dots ? t("表示") : t("非表示"));
   else {
-    if (text && toolOf(s) !== "find") h += act("find", "search", "この中を検索");
-    if (/\.(md|markdown|html?|csv|tsv)$/i.test(p)) h += act("source", "code", s.route.source ? "整形して表示" : "整形せずに表示");
-    if (d.k === "code" && !s.stream) h += act("wrap", "wrap", "長い行の折り返し", pref.fold ? "あり" : "なし");
-    if (d.view) h += act("wide", "wide", "PCの幅で表示", s.wide ? "オン" : "オフ") + errRow(s) + act("reload", "reload", "再読み込み");
+    if (text && toolOf(s) !== "find") h += act("find", "search", t("この中を検索"));
+    if (/\.(md|markdown|html?|csv|tsv)$/i.test(p)) h += act("source", "code", s.route.source ? t("整形して表示") : t("整形せずに表示"));
+    if (d.k === "code" && !s.stream) h += act("wrap", "wrap", t("長い行の折り返し"), pref.fold ? t("あり") : t("なし"));
+    if (d.view) h += act("wide", "wide", t("PCの幅で表示"), s.wide ? t("オン") : t("オフ")) + errRow(s) + act("reload", "reload", t("再読み込み"));
   }
   // フォルダの道筋もここに置き、画面の上まで指を伸ばさなくても移れるようにする
   openSheet(placeName(p) || base(p), crumbs(p, false) + quick(p, d.k) + rows(h + (text ? zoom : "")) + (twin ? `<div class="twin">${twin}</div>` : ""), badge(d.k), true); const c = $("#sheet .crumbs"); if (c) c.scrollLeft = c.scrollWidth;
 }
 function serverMenu(s) {
   target = { p: "", k: "server" };
-  const d = s.doc, quick = act("copylocal", "copy", "URLを<wbr>コピー") + act("sharelocal", "share", "共有") + act("reload", "reload", "再読み込み");
+  const d = s.doc, quick = act("copylocal", "copy", t("URLを<wbr>コピー")) + act("sharelocal", "share", t("共有")) + act("reload", "reload", t("再読み込み"));
   openSheet(nameOf(s), `<div class="quick">${quick}</div><div class="group"><div class="act plain">${icon("server")}<span>localhost${s.key}${esc(s.where || "")}</span></div>` +
-    (d ? act("wide", "wide", "PCの幅で表示", s.wide ? "オン" : "オフ") + errRow(s) + (d.own ? act("stop", "stop", "サーバーを止める", esc(d.own)) : "") + `<a class="act" href="${esc(urlOf(d.dir))}" data-p="${esc(d.dir)}" data-k="dir">${icon("dir")}<span>入っているフォルダを開く</span><em>${esc(base(d.dir))}</em></a>` : "") + "</div>", badge("server"), true);
+    (d ? act("wide", "wide", t("PCの幅で表示"), s.wide ? t("オン") : t("オフ")) + errRow(s) + (d.own ? act("stop", "stop", t("サーバーを止める"), esc(d.own)) : "") + `<a class="act" href="${esc(urlOf(d.dir))}" data-p="${esc(d.dir)}" data-k="dir">${icon("dir")}<span>${t("入っているフォルダを開く")}</span><em>${esc(base(d.dir))}</em></a>` : "") + "</div>", badge("server"), true);
 }
 let target = { p: "", k: "" };
 const beyond = (d) => (top().photo ? top().photo.step(d) : turn(d));
@@ -774,31 +774,31 @@ const actions = {
   toc: openToc,
   source: () => (top().route.source ? history.back() : open(urlOf(top().key), { source: true })),
   tail: () => top().stream.tail(),
-  scripts: () => { const d = top().doc; target = { p: d.p, k: "dir" }; openSheet("動かせる命令", `<div class="list">${scriptRows(d.p, d.scripts)}</div>`, badge("start")); },
+  scripts: () => { const d = top().doc; target = { p: d.p, k: "dir" }; openSheet(t("動かせる命令"), `<div class="list">${scriptRows(d.p, d.scripts)}</div>`, badge("start")); },
   full: () => goFull(!fullOn), home: () => up(""),
   wide: () => { const s = top(); s.setWide(!s.wide); tick(); }, errs: () => errSheet(top()),
   copyerrs: () => { const s = top(); copy(errText(s)); }, clearerrs: () => { const s = top(); s.errs = []; s.showErrs(); },
-  stop: async () => { const s = top(), d = s.doc; try { await post("/api/run", { dir: d.dir, name: d.own, stop: true }); toast("止めました"); s.load(); } catch (e) { toast(why(e)); } },
-  send: () => ai.send(top()), redo: () => ai.redo(top()), copyanswer: () => copy(ai.answer(top()), null, "答えを"), carry: () => (copy(ai.answer(top())), native.send("aiapp")), aiapp: () => native.send("aiapp"), chooseai: () => native.send("aiapp", "choose"), news: () => native.send("news", "ask"),
+  stop: async () => { const s = top(), d = s.doc; try { await post("/api/run", { dir: d.dir, name: d.own, stop: true }); toast(t("止めました")); s.load(); } catch (e) { toast(why(e)); } },
+  send: () => ai.send(top()), redo: () => ai.redo(top()), copyanswer: () => copy(ai.answer(top()), null, t("答えをコピーしました")), carry: () => (copy(ai.answer(top())), native.send("aiapp")), aiapp: () => native.send("aiapp"), chooseai: () => native.send("aiapp", "choose"), news: () => native.send("news", "ask"),
   next: () => beyond(1), prev: () => beyond(-1),
   reload: () => { const s = top(); s.errs = []; s.showErrs?.(); s.frame ? (s.frame.src = s.doc.at + s.where) : s.load(); },
-  copylocal: () => copy("http://localhost" + top().key + (top().where || ""), null, "URLを"), sharelocal: () => shareURL(location.href, nameOf(top())),
+  copylocal: () => copy("http://localhost" + top().key + (top().where || ""), null, t("URLをコピーしました")), sharelocal: () => shareURL(location.href, nameOf(top())),
   folder: () => { if (search.open) search.close(); open(urlOf(dirname(target.p))); },
-  copy: () => copy(target.p, null, "パスを"),
+  copy: () => copy(target.p, null, t("パスをコピーしました")),
   share: () => shareURL(location.origin + urlOf(target.p), base(target.p)),
   pin: () => {
     const id = target.p + (target.k === "dir" ? "/" : ""), pins = store.get("pins", []), on = !pins.includes(id);
-    store.set("pins", on ? [...pins, id] : pins.filter((x) => x !== id)); tick("firm"); toast(on ? "トップ画面に固定しました" : "トップ画面から外しました");
+    store.set("pins", on ? [...pins, id] : pins.filter((x) => x !== id)); tick("firm"); toast(on ? t("トップ画面に固定しました") : t("トップ画面から外しました"));
     if (!top().key) home.load(top(), "").catch(() => {});
   },
   "zoom+": () => zoomBy(0.1), "zoom-": () => zoomBy(-0.1),
 };
 const shareURL = (url, title) => { if (native) native.send("share", url); else navigator.share ? navigator.share({ title, url }).catch(() => {}) : copy(url); };
 const zoomBy = (n) => { setPref("zoom", Math.min(2, Math.max(0.7, Math.round((pref.zoom + n) * 10) / 10))); $("#zv").textContent = Math.round(pref.zoom * 100) + "%"; tick(); };
-async function copy(text, el, what = "") {
-  try { native ? native.send("copy", text) : await navigator.clipboard.writeText(text); } catch { return toast("コピーできませんでした"); }
+async function copy(text, el, msg = t("コピーしました")) {
+  try { native ? native.send("copy", text) : await navigator.clipboard.writeText(text); } catch { return toast(t("コピーできませんでした")); }
   tick();
-  if (!el) return toast(what + "コピーしました");
+  if (!el) return toast(msg);
   el.innerHTML = icon("check"); el.classList.add("ok"); // 押したボタン自身が印に変わる
   setTimeout(() => { el.innerHTML = icon("copy"); el.classList.remove("ok"); }, 1400);
 }
@@ -832,7 +832,7 @@ function runFind() {
   stepFind(1);
 }
 function stepFind(d) {
-  $("output", find).textContent = !$("input", find).value ? "" : hits.length ? "" : "0件";
+  $("output", find).textContent = !$("input", find).value ? "" : hits.length ? "" : t("0件");
   if (!hits.length) return;
   hitAt = (hitAt + d + hits.length) % hits.length;
   const r = hits[hitAt], host = r.startContainer.parentElement;
@@ -853,36 +853,36 @@ function goFull(on) {
   if (native) native.send("full", on ? (wide ? "wide" : "on") : "");
   else if (on) document.documentElement.requestFullscreen?.().then(() => wide && screen.orientation.lock?.("landscape")).catch(() => {});
   else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  for (const b of $$('[data-act="full"]')) { b.innerHTML = icon(on ? "unfull" : "full"); b.setAttribute("aria-label", on ? "全画面を終える" : "全画面"); }
+  for (const b of $$('[data-act="full"]')) { b.innerHTML = icon(on ? "unfull" : "full"); b.setAttribute("aria-label", on ? t("全画面を終える") : t("全画面")); }
   const x = $("#b-exit"); x.hidden = !on || s.kind === "video"; x.classList.remove("dim"); if (on) setTimeout(() => x.classList.add("dim"), 1800);
   s.fit?.(); tell(); tick();
 }
 document.addEventListener("fullscreenchange", () => !document.fullscreenElement && !native && fullOn && goFull(false));
 
 // ---- ページのエラー ----
-const KIND = { error: "エラー", log: "console.error", net: "通信", load: "読み込み" };
-const errText = (s) => `${s.kind === "server" ? "http://localhost" + s.key + (s.where || "") : s.key} をスマホ(幅${s.wide ? 1280 : innerWidth}px)で開いたときのエラー\n\n` + s.errs.map((e) => `- [${KIND[e.kind] || e.kind}] ${e.text}${e.at ? `\n  ${e.at}` : ""}${e.n > 1 ? `\n  (${e.n}回)` : ""}`).join("\n");
+const KIND = { error: t("エラー"), log: "console.error", net: t("通信"), load: t("読み込み") };
+const errText = (s) => `${t("{url} をスマホ(幅{w}px)で開いたときのエラー", { url: s.kind === "server" ? "http://localhost" + s.key + (s.where || "") : s.key, w: String(s.wide ? 1280 : innerWidth) })}\n\n` + s.errs.map((e) => `- [${KIND[e.kind] || e.kind}] ${e.text}${e.at ? `\n  ${e.at}` : ""}${e.n > 1 ? `\n  ${t("({n}回)", { n: e.n })}` : ""}`).join("\n");
 function errSheet(s) {
   target = { p: "", k: "" };
-  openSheet("ページのエラー", s.errs?.length ? `<div class="errs">${s.errs.map((e) => `<div><small>${KIND[e.kind] || ""}${e.n > 1 ? ` · ${e.n}回` : ""}</small><pre>${esc(e.text)}${e.at ? "\n" + esc(e.at) : ""}</pre></div>`).join("")}</div><div class="duo"><button class="btn" data-act="copyerrs">${icon("copy")}まとめてコピー</button><button class="btn soft" data-act="clearerrs">消す</button></div>` : `<div class="empty"><p>開いてから今まで、エラーは出ていません。</p></div>`, badge("warn"));
+  openSheet(t("ページのエラー"), s.errs?.length ? `<div class="errs">${s.errs.map((e) => `<div><small>${KIND[e.kind] || ""}${e.n > 1 ? ` · ${t("{n}回", { n: e.n })}` : ""}</small><pre>${esc(e.text)}${e.at ? "\n" + esc(e.at) : ""}</pre></div>`).join("")}</div><div class="duo"><button class="btn" data-act="copyerrs">${icon("copy")}${t("まとめてコピー")}</button><button class="btn soft" data-act="clearerrs">${t("消す")}</button></div>` : `<div class="empty"><p>${t("開いてから今まで、エラーは出ていません。")}</p></div>`, badge("warn"));
 }
 
 // ---- 開発サーバーを動かす・止める ----
 async function run(dir, name, on) {
   closeSheet();
-  if (on) { try { await post("/api/run", { dir, name, stop: true }); toast(`${name} を止めました`); } catch (e) { toast(why(e)); } const s = top(); s.doc = await getDoc(dir, { fresh: true }).catch(() => s.doc); if (s.kind === "dir") views.dir(s, s.doc); return; }
+  if (on) { try { await post("/api/run", { dir, name, stop: true }); toast(t("{name} を止めました", { name })); } catch (e) { toast(why(e)); } const s = top(); s.doc = await getDoc(dir, { fresh: true }).catch(() => s.doc); if (s.kind === "dir") views.dir(s, s.doc); return; }
   busy(true); const here = top();
   try {
     let r = await post("/api/run", { dir, name });
     for (let i = 0; i < 40 && r.on && !r.port && here === top(); i++) { await wait(700); r = await api(`/api/run?dir=${encodeURIComponent(dir)}&name=${encodeURIComponent(name)}`); }
     if (here !== top()) return;
     if (r.port) { here.failed = false; here.kind === "server" && here.key === ":" + r.port ? await here.load() : await open("/localhost:" + r.port); }
-    else openSheet(r.on ? `${name} は動いています` : `${name} は終わりました`, `<div class="errs plain"><div><small>${r.on ? "画面はまだありません" : "最後の出力"}</small><pre>${esc(r.log || "出力はありません")}</pre></div></div>`, badge("server"));
+    else openSheet(r.on ? t("{name} は動いています", { name }) : t("{name} は終わりました", { name }), `<div class="errs plain"><div><small>${r.on ? t("画面はまだありません") : t("最後の出力")}</small><pre>${esc(r.log || t("出力はありません"))}</pre></div></div>`, badge("server"));
   } catch (e) { toast(why(e)); } finally { busy(false); }
 }
 async function restart(s) {
   const r = await api("/api/run?port=" + s.key.slice(1)).catch(() => null), box = $(".starts", s.el); if (!r?.scripts?.length || !box || s.dead) return;
-  box.innerHTML = `<p>${esc(base(r.dir))} で動かす命令</p>` + scriptRows(r.dir, r.scripts.slice(0, 4));
+  box.innerHTML = `<p>${esc(t("{name} で動かす命令", { name: base(r.dir) }))}</p>` + scriptRows(r.dir, r.scripts.slice(0, 4));
 }
 // 案を開いて見て、これに決めたとき。質問の画面へ戻り、選んだ状態にする
 function decide(s) {
@@ -909,7 +909,7 @@ document.addEventListener("click", (e) => {
     open(url, { door: inList ? el : null, kind: el.dataset.k === "image" ? "image" : "" });
   } else if (el.matches(".footnote-ref")) { // 脚注は、読んでいる場所を離れずに下から見せる
     e.preventDefault(); const li = document.getElementById(decodeURIComponent(el.getAttribute("href").slice(1))); if (!li) return;
-    const c = li.cloneNode(true); for (const x of $$(".footnote-backref", c)) x.remove(); openSheet("脚注 " + el.textContent, `<div class="md foot">${c.innerHTML}</div>`);
+    const c = li.cloneNode(true); for (const x of $$(".footnote-backref", c)) x.remove(); openSheet(t("脚注 {n}", { n: el.textContent }), `<div class="md foot">${c.innerHTML}</div>`);
   } else if (el.matches('a[href^="#"]')) {
     e.preventDefault(); document.getElementById(decodeURIComponent(el.getAttribute("href").slice(1)))?.scrollIntoView({ behavior: "smooth" });
   } else if (el.target === "_blank" && el.origin === location.origin && pathOf(el.pathname).path && !e.ctrlKey && !e.metaKey) { // 文書に貼られたmadoのリンク
@@ -951,7 +951,7 @@ const hold = holder({
   },
   menu(el) {
     const { p, k = "" } = el.dataset; target = { p, k };
-    return quick(p, k) + `<div class="group"><button class="act" data-held>${icon("open")}<span>開く</span></button>${k === "dir" ? "" : act("folder", "dir", "入っているフォルダを開く", esc(placeName(dirname(p)) || base(dirname(p))))}</div>`;
+    return quick(p, k) + `<div class="group"><button class="act" data-held>${icon("open")}<span>${t("開く")}</span></button>${k === "dir" ? "" : act("folder", "dir", t("入っているフォルダを開く"), esc(placeName(dirname(p)) || base(dirname(p))))}</div>`;
   },
   go(el, from, y) {
     const url = el.getAttribute("href"), door = el.closest(IN) ? el : null, list = search.open ? search : undefined;
@@ -978,7 +978,7 @@ function unfold(el) {
 }
 function openToc() {
   const s = top(), heads = s.doc.toc, y = [...heads].reverse().find((h) => (document.getElementById(h.id)?.getBoundingClientRect().top ?? 1e9) < 120)?.id;
-  openSheet("目次", `<div class="group">` + heads.map((h) => `<button class="act toc${h.id === y ? " now" : ""}" data-l="${h.l}" data-toc="${esc(h.id)}">${esc(h.t)}</button>`).join("") + "</div>");
+  openSheet(t("目次"), `<div class="group">` + heads.map((h) => `<button class="act toc${h.id === y ? " now" : ""}" data-l="${h.l}" data-toc="${esc(h.id)}">${esc(h.t)}</button>`).join("") + "</div>");
   $(".now", $("#sheet"))?.scrollIntoView({ block: "center" });
 }
 addEventListener("keydown", (e) => {
@@ -1052,6 +1052,10 @@ window.mado = {
 };
 
 // ---- 起動 ----
+if (!ja) {
+  for (const el of $$("[aria-label]")) el.setAttribute("aria-label", t(el.getAttribute("aria-label")));
+  for (const el of $$("[placeholder]")) el.setAttribute("placeholder", t(el.getAttribute("placeholder")));
+}
 applyPref(); paint(); pinch(deck, () => top());
 if (native) { edges(...store.get("insets", [0, 0])); native.send("ready"); native.send("theme", pref.theme); setTimeout(() => setPhone() || mado.app(0, true), 3000); } // 1.0.5 までのアプリは版を知らせてこない
 navigator.serviceWorker?.register("/sw.js").catch(() => {});

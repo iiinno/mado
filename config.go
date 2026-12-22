@@ -67,7 +67,7 @@ func standard(home string) Config {
 			place(p)
 		}
 	}
-	c.Places = append(c.Places, Place{"ホーム", "~"})
+	c.Places = append(c.Places, Place{tr(cliJa(), "ホーム"), "~"})
 	return c
 }
 

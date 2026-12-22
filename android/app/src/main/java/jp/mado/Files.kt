@@ -39,18 +39,18 @@ class Files : DocumentsProvider() {
     override fun onCreate() = true
 
     override fun queryRoots(projection: Array<String>?): Cursor = MatrixCursor(projection ?: arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY, Root.COLUMN_ICON, Root.COLUMN_FLAGS, Root.COLUMN_DOCUMENT_ID)).apply {
-        if (App.origin.isNotEmpty()) newRow().add(Root.COLUMN_ROOT_ID, "pc").add(Root.COLUMN_TITLE, "mado").add(Root.COLUMN_SUMMARY, "PCのファイル").add(Root.COLUMN_ICON, R.mipmap.icon)
+        if (App.origin.isNotEmpty()) newRow().add(Root.COLUMN_ROOT_ID, "pc").add(Root.COLUMN_TITLE, "mado").add(Root.COLUMN_SUMMARY, app.getString(R.string.files_summary)).add(Root.COLUMN_ICON, R.mipmap.icon)
             .add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_SEARCH or Root.FLAG_SUPPORTS_IS_CHILD).add(Root.COLUMN_DOCUMENT_ID, TOP)
     }
 
     override fun isChildDocument(parent: String, child: String) = parent == TOP || child.startsWith("$parent/")
 
-    override fun queryDocument(id: String, projection: Array<String>?): Cursor = table(projection).apply { add(MADE_UP[id] ?: find(id)) }
+    override fun queryDocument(id: String, projection: Array<String>?): Cursor = table(projection).apply { add(madeUp(id) ?: find(id)) }
 
     override fun queryChildDocuments(id: String, projection: Array<String>?, order: String?): Cursor = list(projection) {
         when (id) {
-            TOP -> home("doc").let { o -> val names = o.getJSONObject("names"); listOf(RECENT) + docs(o.getJSONArray("places")).map { Doc(it.path, names.optString(it.path, it.name), true, 0, it.time, "dir") } }
-            RECENT.path -> listOf("media", "doc").flatMap { docs(home(it).getJSONArray("recent")) }.sortedByDescending { it.time }
+            TOP -> home("doc").let { o -> val names = o.getJSONObject("names"); listOf(recentDoc()) + docs(o.getJSONArray("places")).map { Doc(it.path, names.optString(it.path, it.name), true, 0, it.time, "dir") } }
+            RECENT_ID -> listOf("media", "doc").flatMap { docs(home(it).getJSONArray("recent")) }.sortedByDescending { it.time }
             else -> docs(JSONObject(Pc.text(app, "/api/doc?p=" + Uri.encode(pathOf(id)))).getJSONArray("ls"))
         }
     }
@@ -62,7 +62,7 @@ class Files : DocumentsProvider() {
     }
 
     override fun openDocument(id: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
-        if (mode != "r") throw FileNotFoundException("読むことだけができます")
+        if (mode != "r") throw FileNotFoundException(app.getString(R.string.read_only))
         val d = find(id)
         return app.getSystemService(StorageManager::class.java).openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, Remote(d.path, d.size), reads)
     }
@@ -98,7 +98,7 @@ class Files : DocumentsProvider() {
 
     private fun list(projection: Array<String>?, work: () -> List<Doc>): Cursor {
         val out = table(projection)
-        try { Pc.use(app, 30_000) { work() }.forEach { out.add(it) } } catch (e: Exception) { Log.w("mado", "一覧を読めません", e); out.extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, (e as? Refused)?.message ?: "PCに接続できません。PCの電源が入っていて、スリープしていないか確かめてください。") } }
+        try { Pc.use(app, 30_000) { work() }.forEach { out.add(it) } } catch (e: Exception) { Log.w("mado", "一覧を読めません", e); out.extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, (e as? Refused)?.message ?: app.getString(R.string.cant_connect_pc_check)) } }
         return out
     }
 
@@ -137,10 +137,16 @@ class Files : DocumentsProvider() {
         override fun onRelease() { runCatching { from?.close() }; android.os.Handler(app.mainLooper).post { Link.of(app).stop(30_000) } }
     }
 
+    private fun recentDoc() = Doc(RECENT_ID, app.getString(R.string.new_files), true, 0, 0, "dir")
+    private fun madeUp(id: String) = when (id) {
+        TOP -> Doc(TOP, "mado", true, 0, 0, "dir")
+        RECENT_ID -> recentDoc()
+        else -> null
+    }
+
     private companion object {
         const val TOP = "/"
         // 選ぶ画面の「最近」は、端末の外にあるものを並べない。その代わりに、新しいファイルを集めたフォルダを出す
-        val RECENT = Doc("recent", "新しいファイル", true, 0, 0, "dir")
-        val MADE_UP = mapOf(TOP to Doc(TOP, "mado", true, 0, 0, "dir"), RECENT.path to RECENT)
+        const val RECENT_ID = "recent"
     }
 }

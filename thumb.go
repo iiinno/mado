@@ -31,7 +31,7 @@ const (
 func (s *Server) handleThumb(w http.ResponseWriter, r *http.Request) {
 	n, err := s.fence.Resolve(r.URL.Query().Get("p"))
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	kind := kindOf(n.path)
@@ -58,7 +58,7 @@ func (s *Server) handleThumb(w http.ResponseWriter, r *http.Request) {
 			<-s.thumbs
 		}
 		if err != nil && kind != KImage {
-			http.Error(w, err.Error(), http.StatusNotFound)
+			http.Error(w, errText(reqJa(r), err), http.StatusNotFound)
 			return
 		}
 		if err != nil { // AVIF など、Go で読めない形式は元の画像をそのまま返す
@@ -83,7 +83,7 @@ func still(ctx context.Context, src, dst string) error {
 	if err := cmd.Run(); errors.Is(err, exec.ErrNotFound) {
 		return errNoTool
 	} else if err != nil {
-		return fmt.Errorf("動画から絵を取り出せません: %w %s", err, oneLine(note.String(), 200))
+		return fmt.Errorf(tr(cliJa(), "動画から絵を取り出せません: %w %s"), err, oneLine(note.String(), 200))
 	}
 	img, _, err := image.Decode(&pic)
 	if err != nil {

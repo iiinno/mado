@@ -149,19 +149,20 @@ func writes(r *http.Request) bool {
 
 func (a *Access) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ja := reqJa(r)
 		_, gate := gateOf(a.gates, r.Host)
 		// OPTIONS は、隔離したHTMLが独自のヘッダーを付けて読む前に、ブラウザが送る問い合わせ
 		if !gate && r.Method != "GET" && r.Method != "HEAD" && !writes(r) {
-			http.Error(w, "読み取り専用です", http.StatusMethodNotAllowed)
+			http.Error(w, tr(ja, "読み取り専用です"), http.StatusMethodNotAllowed)
 			return
 		}
 		// DNSリバインディング対策。知らない Host は受けない。
 		if !slices.Contains(a.hosts, r.Host) && !(gate && a.sameName(r.Host)) {
-			http.Error(w, "不明なホスト名です", http.StatusMisdirectedRequest)
+			http.Error(w, tr(ja, "不明なホスト名です"), http.StatusMisdirectedRequest)
 			return
 		}
 		if r.Header.Get("Tailscale-Funnel-Request") != "" {
-			http.Error(w, "インターネットからは開けません", http.StatusForbidden)
+			http.Error(w, tr(ja, "インターネットからは開けません"), http.StatusForbidden)
 			return
 		}
 		// 他サイトのページからの読み込みを断る。リンクで開く操作と、隔離したHTMLの部品だけは通す。
@@ -175,13 +176,13 @@ func (a *Access) Wrap(next http.Handler) http.Handler {
 			foreign = (site == "cross-site" || site == "same-site") && r.Header.Get("Sec-Fetch-Mode") != "navigate" && !strings.HasPrefix(r.URL.Path, "/view/") && !part
 		}
 		if foreign {
-			http.Error(w, "他のサイトからは読み込めません", http.StatusForbidden)
+			http.Error(w, tr(ja, "他のサイトからは読み込めません"), http.StatusForbidden)
 			return
 		}
 		// tailscale serve は X-Forwarded-For を接続元のIPで上書きする。ない場合はPC内からの直接接続。
 		if ip := r.Header.Get("X-Forwarded-For"); ip != "" {
 			if name, ok := a.check(r.Context(), ip); !ok {
-				http.Error(w, "この端末("+name+")は許可されていません。PCの config.json の devices に追加してください。", http.StatusForbidden)
+				http.Error(w, trf(ja, "この端末(%s)は許可されていません。PCの config.json の devices に追加してください。", name), http.StatusForbidden)
 				return
 			}
 		}

@@ -141,9 +141,9 @@ var alertNames = map[string]string{
 	"note": "メモ", "info": "情報", "tip": "ヒント", "important": "重要", "warning": "注意", "caution": "警告",
 }
 
-type alerts struct{}
+type alerts struct{ ja bool }
 
-func (alerts) Transform(doc *ast.Document, r text.Reader, _ parser.Context) {
+func (a alerts) Transform(doc *ast.Document, r text.Reader, _ parser.Context) {
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		q, ok := n.(*ast.Blockquote)
 		if !entering || !ok {
@@ -160,7 +160,9 @@ func (alerts) Transform(doc *ast.Document, r text.Reader, _ parser.Context) {
 		}
 		kind, title := strings.ToLower(string(m[1])), string(m[2])
 		if title == "" {
-			title = alertNames[kind]
+			if name := alertNames[kind]; name != "" {
+				title = tr(a.ja, name)
+			}
 		}
 		if title == "" {
 			title = string(m[1])
@@ -300,6 +302,7 @@ func localTarget(ref, dir string) (path, frag string, ok bool) {
 type links struct {
 	names Names
 	dir   string                                 // 文書のあるフォルダ
+	ja    bool                                   // 注意書きやプロパティの言語
 	note  func(target string) string             // [[名前]] の行き先
 	exist func(path string) (Kind, bool)         // 開いてよいファイルかと、その種類
 	seen  map[string]struct{ path, frag string } // 同じ語を何度も調べない
@@ -460,7 +463,7 @@ func splitFrontmatter(src []byte) (front, body []byte) {
 }
 
 // frontHTML は、文書の先頭の設定を「名前: 値」の表にする。入れ子を含むときは元の文字のまま畳む。
-func frontHTML(front string) string {
+func frontHTML(front string, ja bool) string {
 	var b strings.Builder
 	key, vals := "", []string{}
 	flush := func() {
@@ -486,7 +489,7 @@ func frontHTML(front string) string {
 		k, v, ok := strings.Cut(line, ":")
 		v = strings.TrimSpace(v)
 		if !ok || line[0] == ' ' || line[0] == '\t' || v == "|" || v == ">" || strings.HasPrefix(v, "{") {
-			return `<details class="front"><summary>プロパティ</summary>` + codeBlock(front, "yaml") + "</details>"
+			return `<details class="front"><summary>` + tr(ja, "プロパティ") + `</summary>` + codeBlock(front, "yaml") + "</details>"
 		}
 		flush()
 		if key = strings.TrimSpace(k); strings.HasPrefix(v, "[") && strings.HasSuffix(v, "]") {
@@ -510,7 +513,7 @@ func renderMarkdown(src []byte, l links) (string, []Heading, error) {
 			parser.WithAutoHeadingID(),
 			parser.WithInlineParsers(util.Prioritized(mathInline{}, 150)),
 			parser.WithBlockParsers(util.Prioritized(mathBlockParser{}, 690)),
-			parser.WithASTTransformers(util.Prioritized(alerts{}, 500)),
+			parser.WithASTTransformers(util.Prioritized(alerts{l.ja}, 500)),
 		),
 		goldmark.WithRendererOptions(html.WithUnsafe(), renderer.WithNodeRenderers(util.Prioritized(nodeHTML{}, 100))),
 	)
@@ -530,7 +533,7 @@ func renderMarkdown(src []byte, l links) (string, []Heading, error) {
 
 	var buf bytes.Buffer
 	if len(front) > 0 {
-		buf.WriteString(frontHTML(string(front)) + "\n")
+		buf.WriteString(frontHTML(string(front), l.ja) + "\n")
 	}
 	if err := md.Renderer().Render(&buf, body, doc); err != nil {
 		return "", nil, err

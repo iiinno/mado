@@ -84,7 +84,7 @@ func (s *Server) readToken(path string) (token, scope, rest string, ok bool) {
 func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	token, scope, p, ok := s.readToken(r.URL.Path)
 	if !ok {
-		http.Error(w, "リンクが無効です", http.StatusForbidden)
+		http.Error(w, tr(reqJa(r), "リンクが無効です"), http.StatusForbidden)
 		return
 	}
 	h := w.Header()
@@ -104,12 +104,12 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 		n, err = s.nearPart(p, scope)
 	}
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	if n.info.IsDir() {
 		if strings.HasSuffix(p, "/") {
-			fail(w, fs.ErrNotExist)
+			fail(w, r, fs.ErrNotExist)
 			return
 		}
 		http.Redirect(w, r, token+escape(n.path)+"/", http.StatusTemporaryRedirect)
@@ -118,7 +118,7 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	s.parts.used(scope, n)
 	if kindOf(n.path) != KHTML {
 		if r.Method == "POST" {
-			http.Error(w, "読み取り専用です", http.StatusMethodNotAllowed)
+			http.Error(w, tr(reqJa(r), "読み取り専用です"), http.StatusMethodNotAllowed)
 			return
 		}
 		serveFile(w, r, n, func(ct string) string { return ct })
@@ -126,7 +126,7 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	}
 	src, err := os.ReadFile(n.real)
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	site := s.openSite(n.path, scope, token, src)
@@ -164,7 +164,7 @@ var mimeTypes = map[string]string{
 func serveFile(w http.ResponseWriter, r *http.Request, n *Node, mapType func(string) string) {
 	f, err := os.Open(n.real)
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	defer f.Close()

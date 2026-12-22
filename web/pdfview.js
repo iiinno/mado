@@ -1,4 +1,4 @@
-import { rawURL, asset, $, Fail, AWAY } from "./util.js";
+import { rawURL, asset, $, Fail, AWAY, t } from "./util.js";
 import { reduced } from "./motion.js";
 
 let lib;
@@ -26,7 +26,7 @@ export async function mount(s, d) {
   let pdf;
   try { pdf = await task.promise; } catch (e) {
     if (!/^(Password|InvalidPDF)/.test(e.name)) throw new Fail(AWAY, 0); // 届かなかっただけで、PDFは壊れていない
-    if (box.isConnected) s.body.innerHTML = `<div class="empty"><h1>${e.name === "PasswordException" ? "パスワード付きのPDFです" : "PDFを開けません"}</h1><p>${e.name === "PasswordException" ? "" : "ファイルが壊れているか、中身がPDFではありません。"}端末に保存すると、別のアプリで開けます。</p><a class="btn" href="${rawURL(d.p)}?save" download>端末に保存</a></div>`;
+    if (box.isConnected) s.body.innerHTML = `<div class="empty"><h1>${e.name === "PasswordException" ? t("パスワード付きのPDFです") : t("PDFを開けません")}</h1><p>${e.name === "PasswordException" ? t("端末に保存すると、別のアプリで開けます。") : t("ファイルが壊れているか、中身がPDFではありません。端末に保存すると、別のアプリで開けます。")}</p><a class="btn" href="${rawURL(d.p)}?save" download>${t("端末に保存")}</a></div>`;
     return;
   }
   if (!box.isConnected) return;

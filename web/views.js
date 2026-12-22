@@ -1,4 +1,4 @@
-import { $, $$, asset, esc, base, dirname, urlOf, rawURL, thumbURL, icon, byName, store, ago, bytes, toast, api, getDoc, native, localOf, why, Fail, AWAY } from "./util.js";
+import { $, $$, asset, esc, base, dirname, urlOf, rawURL, thumbURL, icon, byName, store, ago, bytes, toast, api, getDoc, native, localOf, why, Fail, AWAY, ja, lang, t } from "./util.js";
 import { flip, spring, reduced, still, settleTap } from "./motion.js";
 import { badge } from "./shapes.js";
 import { brief, desk } from "./desk.js";
@@ -6,7 +6,7 @@ import { brief, desk } from "./desk.js";
 export const HOME = document.body.dataset.home;
 let NAMES = store.get("home", {}).names || {};
 export const placeName = (p) => NAMES[p];
-export const short = (p) => NAMES[p] ? NAMES[p] : p === HOME ? "ホーム" : p.startsWith(HOME + "/") ? p.slice(HOME.length + 1) : p;
+export const short = (p) => NAMES[p] ? NAMES[p] : p === HOME ? t("ホーム") : p.startsWith(HOME + "/") ? p.slice(HOME.length + 1) : p;
 
 export const pref = Object.assign({ theme: "", sort: "name", fold: true, zoom: 1, dots: false, grid: {} }, store.get("pref", {}));
 export function setPref(k, v) { pref[k] = v; store.set("pref", pref); applyPref(); }
@@ -23,11 +23,11 @@ export function row(e, { where = false, within = "", terms = [], title = "" } = 
   const name = at ? esc(n.slice(0, at[0])) + "<mark>" + esc(n.slice(at[0], at[0] + at[1])) + "</mark>" + esc(n.slice(at[0] + at[1])) : whole(n);
   const pic = e.k === "image" || e.k === "video" ? `<img class="th" src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async">` : badge(e.k);
   const sub = within ? `${ago(e.t)} · ${esc(inside(within, dirname(e.p)))}` : where ? `${ago(e.t)} · ${n !== base(e.p) ? esc(base(e.p)) + " · " : ""}${esc(spot(dirname(e.p)))}` : e.k === "dir" ? ago(e.t) : `${ago(e.t)} · ${bytes(e.s)}`;
-  return `<a class="row b${n[0] === "." ? " dot" : ""}" href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="${e.k}">${pic}<span><b>${name}</b><small>${e.k === "dir" ? `<i class="sr">フォルダ </i>` : ""}${sub}</small></span></a>`;
+  return `<a class="row b${n[0] === "." ? " dot" : ""}" href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="${e.k}">${pic}<span><b>${name}</b><small>${e.k === "dir" ? `<i class="sr">${t("フォルダ")} </i>` : ""}${sub}</small></span></a>`;
 }
 // プロジェクトの中での場所。長いときは、見分けの付く末尾を残して途中を省く
 function inside(root, dir) {
-  return dir.length <= root.length ? (dir === root ? "直下" : short(dir)) : tail(dir.slice(root.length + 1));
+  return dir.length <= root.length ? (dir === root ? t("直下") : short(dir)) : tail(dir.slice(root.length + 1));
 }
 // トップ画面のフォルダからの場所。置き場の名前は、どの行でも同じなので省く
 const PROJECTS = document.body.dataset.projects;
@@ -44,14 +44,14 @@ function tail(path) {
 export function crumbs(p, self = true) {
   const root = p === HOME || p.startsWith(HOME + "/") ? HOME : "";
   let at = root;
-  const links = root ? [`<a href="${esc(urlOf(root))}" data-p="${esc(root)}">ホーム</a>`] : [];
+  const links = root ? [`<a href="${esc(urlOf(root))}" data-p="${esc(root)}">${t("ホーム")}</a>`] : [];
   for (const part of p.slice(root.length).split("/").filter(Boolean)) { at += "/" + part; links.push(`<a href="${esc(urlOf(at))}" data-p="${esc(at)}">${esc(part)}</a>`); }
   if (!self) links.pop();
-  return links.length ? `<nav class="crumbs${self ? "" : " in"}" aria-label="入っているフォルダ">${links.join("")}</nav>` : "";
+  return links.length ? `<nav class="crumbs${self ? "" : " in"}" aria-label="${t("入っているフォルダ")}">${links.join("")}</nav>` : "";
 }
 // 画面の先頭。名前を大きく出し、フォルダの道筋はその下の押しやすい高さに置く。title が空なら、文書自身の見出しに譲る
 export const hero = (p, meta = "&nbsp;", title = placeName(p) || base(p)) => `<header class="hero b">${title ? `<h1>${esc(title)}</h1>` : ""}<p class="meta">${meta}</p>${crumbs(p, !title)}</header>`;
-const facts = (d, more = "") => `${ago(d.t)} · ${bytes(d.s)}${d.lines ? ` · ${d.lines.toLocaleString()}行` : ""}${more}`;
+const facts = (d, more = "") => `${ago(d.t)} · ${bytes(d.s)}${d.lines ? ` · ${t("{n}行", { n: d.lines })}` : ""}${more}`;
 const head = (d) => hero(d.p, facts(d)) + (d.note ? `<p class="note">${esc(d.note)}</p>` : "");
 const FILL = `<div class="fill b"></div>`;
 const chunk = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
@@ -63,7 +63,7 @@ export const endCrumbs = (s) => { const c = $(".crumbs", s.el); if (c) c.scrollL
 const LOOK = [[/^(ダウンロード|downloads?)$/i, "save"], [/^(画像|写真|pictures|photos)$/i, "image"], [/^(ドキュメント|書類|documents)$/i, "md"], [/^(ビデオ|動画|videos)$/i, "video"]];
 const iconOf = (p) => (p === HOME ? "home" : p === PROJECTS ? "code" : LOOK.find(([re]) => re.test(base(p)))?.[1] || "dir");
 let group = "";
-const GROUPS = [["", "すべて"], ["doc", "文書"], ["web", "HTML"], ["media", "画像・動画"], ["code", "コード"]];
+const GROUPS = [["", t("すべて")], ["doc", t("文書")], ["web", "HTML"], ["media", t("画像・動画")], ["code", t("コード")]];
 const keyed = (s) => () => $$(".list > .b, .works > .b[data-p]", s.el).map((el) => [el.dataset.key || el.dataset.p, el]);
 
 // 導入と更新の案内。いま役に立つものを1つだけ、トップの先頭に出す
@@ -71,21 +71,21 @@ let phone = null; // アプリの版、リンクをアプリで開く設定が�
 export const setPhone = (v, links, own, more) => { if (v === undefined) return phone; setPhone.last = [v, links, own]; return (phone = { ...phone, v, links, own, ...more }); };
 setPhone.last = [];
 function tip(d) {
-  const card = (id, ic, head, text, go) => (store.get("shut", []).includes(id) ? "" : `<div class="tip b" data-tip="${id}">${icon(ic)}<span><b>${head}</b><small>${text}</small></span><div>${go}<button data-shut>閉じる</button></div></div>`);
-  if (!native) return d.app && /Android/.test(navigator.userAgent) ? card("app", "save", "アプリを入れる", "Tailscaleがオフのときも、そのまま開けるようになります。", `<a class="btn" href="/mado.apk" download>入れる</a>`) : "";
+  const card = (id, ic, head, text, go) => (store.get("shut", []).includes(id) ? "" : `<div class="tip b" data-tip="${id}">${icon(ic)}<span><b>${head}</b><small>${text}</small></span><div>${go}<button data-shut>${t("閉じる")}</button></div></div>`);
+  if (!native) return d.app && /Android/.test(navigator.userAgent) ? card("app", "save", t("アプリを入れる"), t("Tailscaleがオフのときも、そのまま開けるようになります。"), `<a class="btn" href="/mado.apk" download>${t("入れる")}</a>`) : "";
   if (!phone) return "";
-  if (d.app > phone.v) return card("v" + d.app, "save", "新しいバージョンがあります", "設定と読みかけの場所は残ります。", `<a class="btn" href="/mado.apk" download>更新する</a>`);
-  if (phone.links && phone.news === "off" && d.agents) return card("news", "bell", "AIからの知らせを受け取る", "AIが答えを待っているときと、見てほしいものができたときに届きます。", `<button class="btn" data-act="news">受け取る</button>`);
-  return phone.links ? "" : card("links", "link", "リンクをこのアプリで開く", "次の画面で「リンクを追加」を押し、PCの名前にチェックを入れます。", `<button class="btn" data-act="links">設定を開く</button>`);
+  if (d.app > phone.v) return card("v" + d.app, "save", t("新しいバージョンがあります"), t("設定と読みかけの場所は残ります。"), `<a class="btn" href="/mado.apk" download>${t("更新する")}</a>`);
+  if (phone.links && phone.news === "off" && d.agents) return card("news", "bell", t("AIからの知らせを受け取る"), t("AIが答えを待っているときと、見てほしいものができたときに届きます。"), `<button class="btn" data-act="news">${t("受け取る")}</button>`);
+  return phone.links ? "" : card("links", "link", t("リンクをこのアプリで開く"), t("次の画面で「リンクを追加」を押し、*.ts.net にチェックを入れます。"), `<button class="btn" data-act="links">${t("設定を開く")}</button>`);
 }
 
 // package.json の命令。押すとPCで動き、画面が立ち上がったらそのまま開く
-export const scriptRows = (dir, list) => list.map((x) => `<button class="row b" data-key="run:${esc(x.name)}" data-run="${esc(x.name)}" data-dir="${esc(dir)}" data-on="${x.on}">${badge(x.on ? "stop" : "start")}<span><b>${esc(x.name)}${x.on ? " を止める" : ""}</b><small>${esc(x.cmd)}</small></span></button>`).join("");
+export const scriptRows = (dir, list) => list.map((x) => `<button class="row b" data-key="run:${esc(x.name)}" data-run="${esc(x.name)}" data-dir="${esc(dir)}" data-on="${x.on}">${badge(x.on ? "stop" : "start")}<span><b>${esc(x.on ? t("{name} を止める", { name: x.name }) : x.name)}</b><small>${esc(x.cmd)}</small></span></button>`).join("");
 // 動いている開発サーバー。押すと、その画面がそのまま開く
 // サーバーが1つなら大きな札、いくつも動いていれば行にまとめ、最近のファイルを画面の下へ追いやらない
 const live = (list = []) => (list.length ? `<div class="lives">` + list.map((e) => {
   const name = esc(base(e.dir)), at = `localhost:${e.port}${e.title && e.title !== base(e.dir) ? " · " + esc(e.title) : ""}`, a = (cls, text) => `<a class="${cls} live b" href="/localhost:${e.port}" data-p=":${e.port}" data-k="server">${text}</a>`;
-  return list.length > 1 ? a("row", `${badge("server")}<span><b>${name}</b><small>${at}</small></span>`) : a("big", `<span><em>動いているサーバー</em><b>${name}</b><small>${at}</small></span>${badge("server")}`);
+  return list.length > 1 ? a("row", `${badge("server")}<span><b>${name}</b><small>${at}</small></span>`) : a("big", `<span><em>${t("動いているサーバー")}</em><b>${name}</b><small>${at}</small></span>${badge("server")}`);
 }).join("") + `</div><div class="gap b"></div>` : "");
 
 // 前にこの画面を見た時刻。これより新しいものに印を付ける
@@ -94,19 +94,19 @@ const look = (on) => { if (!on) { store.set("looked", (seenAt = Date.now())); re
 
 // できたもの。文書は書き出しを、画面と画像は見た目を、そのまま並べる
 function works(made, code) {
-  const more = (e) => (e.more ? `<a class="more b" data-key="more:${esc(dirname(e.p))}" href="${esc(urlOf(dirname(e.p)))}" data-p="${esc(dirname(e.p))}" data-k="dir">同じフォルダにほか${e.more}件</a>` : "");
+  const more = (e) => (e.more ? `<a class="more b" data-key="more:${esc(dirname(e.p))}" href="${esc(urlOf(dirname(e.p)))}" data-p="${esc(dirname(e.p))}" data-k="dir">${t("同じフォルダにほか{n}件", { n: e.more })}</a>` : "");
   const from = (e) => `<small><i data-ago="${e.t}">${ago(e.t)}</i> · ${e.title && e.title !== base(e.p) ? esc(base(e.p)) + " · " : ""}${esc(e.in ? NAMES[e.in] || base(e.in) : spot(dirname(e.p)))}</small>`;
   const big = (e) => { const pic = PICTURED.has(e.k); return `<a class="work b${pic ? " pic" : ""}" href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="${e.k}">${pic ? `<img src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async">` : ""}<span>${badge(e.k)}<span><b>${esc(e.title || base(e.p))}</b>${from(e)}</span></span>${e.text && !pic ? `<p>${esc(e.text)}</p>` : ""}</a>`; };
   const small = (e) => row(e, { where: true, title: e.title }) + more(e);
   const fresh = made.filter((e) => e.t > since), lead = (fresh.length ? fresh : made).slice(0, 4), rest = made.filter((e) => !lead.includes(e));
-  const codes = code.map((c) => `<a class="row b" data-key="code:${esc(c.p)}" href="${esc(urlOf(c.p))}" data-p="${esc(c.p)}" data-k="dir">${badge("code")}<span><b>${esc(NAMES[c.p] || base(c.p))}</b><small>${ago(c.t)} · ${c.n}件 · ${esc(c.names.join("、"))}</small></span></a>`);
-  if (!made.length && !code.length) return `<div class="empty b" data-key="empty"><h1>新しいファイルはありません</h1><p>この14日間に作られた文書、画面、画像をここに並べます。</p></div>`;
-  return (lead.length ? `<h2 class="top b">新しいファイル${fresh.length ? `<small>前に見てから${fresh.length}件</small>` : ""}</h2>` + lead.map(big).join("") : "") +
-    (rest.length ? `<div class="gap b"></div><div class="list">${rest.map(small).join("")}</div>` : "") + (codes.length ? `<h2 class="top b">コードの変更</h2><div class="list">${codes.join("")}</div>` : "");
+  const codes = code.map((c) => `<a class="row b" data-key="code:${esc(c.p)}" href="${esc(urlOf(c.p))}" data-p="${esc(c.p)}" data-k="dir">${badge("code")}<span><b>${esc(NAMES[c.p] || base(c.p))}</b><small>${ago(c.t)} · ${t("{files}件", { files: c.n })} · ${esc(c.names.join(t("、")))}</small></span></a>`);
+  if (!made.length && !code.length) return `<div class="empty b" data-key="empty"><h1>${t("新しいファイルはありません")}</h1><p>${t("この14日間に作られた文書、画面、画像をここに並べます。")}</p></div>`;
+  return (lead.length ? `<h2 class="top b">${t("新しいファイル")}${fresh.length ? `<small>${t("前に見てから{n}件", { n: fresh.length })}</small>` : ""}</h2>` + lead.map(big).join("") : "") +
+    (rest.length ? `<div class="gap b"></div><div class="list">${rest.map(small).join("")}</div>` : "") + (codes.length ? `<h2 class="top b">${t("コードの変更")}</h2><div class="list">${codes.join("")}</div>` : "");
 }
 function recent(list) {
-  const more = (e) => (e.more ? `<a class="more b" data-key="more:${esc(dirname(e.p))}" href="${esc(urlOf(dirname(e.p)))}" data-p="${esc(dirname(e.p))}" data-k="dir">同じフォルダにほか${e.more}件</a>` : "");
-  return `<h2 class="top b">最近の変更</h2>` + (list.length ? `<div class="list">${list.map((e) => row(e, { where: true }) + more(e)).join("")}</div>` : `<div class="empty b" data-key="empty"><h1>該当するファイルはありません</h1><p>この60日間に変わったファイルを表示します。</p></div>`);
+  const more = (e) => (e.more ? `<a class="more b" data-key="more:${esc(dirname(e.p))}" href="${esc(urlOf(dirname(e.p)))}" data-p="${esc(dirname(e.p))}" data-k="dir">${t("同じフォルダにほか{n}件", { n: e.more })}</a>` : "");
+  return `<h2 class="top b">${t("最近の変更")}</h2>` + (list.length ? `<div class="list">${list.map((e) => row(e, { where: true }) + more(e)).join("")}</div>` : `<div class="empty b" data-key="empty"><h1>${t("該当するファイルはありません")}</h1><p>${t("この60日間に変わったファイルを表示します。")}</p></div>`);
 }
 
 export const home = {
@@ -117,7 +117,7 @@ export const home = {
     const pins = store.get("pins", []).map((p) => (p.endsWith("/") ? place(p.slice(0, -1), "dir") : place(p, "pin")));
     const top = lines("places", [...d.places.map((e) => place(e.p, "dir")), ...pins], innerWidth >= 700 ? 6 : 3), note = group ? "" : tip(d) + live(d.servers); // 種類で絞っている間は、絞った結果だけを見せる
     if (!s.shown) settleTap(s.body);
-    if (!s.shown) s.body.innerHTML = `<div class="sky b"></div><div class="seg b" role="group" aria-label="種類">${GROUPS.map(([k, n]) => `<button data-g="${k}" aria-pressed="${k === group}">${n}</button>`).join("")}</div>
+    if (!s.shown) s.body.innerHTML = `<div class="sky b"></div><div class="seg b" role="group" aria-label="${t("種類")}">${GROUPS.map(([k, n]) => `<button data-g="${k}" aria-pressed="${k === group}">${n}</button>`).join("")}</div>
       <div class="tops"></div><div class="old" role="status"></div><div class="ais"></div><div class="tips"></div><div class="works"></div>${FILL}`;
     const list = group ? recent(d.recent || []) : works(d.made || [], d.code || []), text = JSON.stringify([group, group ? d.recent : [d.made, d.code], since]);
     this.ais(s, d);
@@ -137,7 +137,7 @@ export const home = {
   // AIから届いたものだけは、届くたびに描き直す
   ais(s, d = store.get("home", {})) {
     const box = $(".ais", s.el); if (!box) return;
-    const html = group ? "" : brief(since) || (d.agents === false && !store.get("shut", []).includes("agents") ? `<div class="tip b" data-tip="agents">${badge("show")}<span><b>AIとつなぐ</b><small>AIからの質問に答えたり、案を見比べて選んだりできます。PCで次の命令を実行します。</small></span><div><button class="btn" data-copytext="mado agents on">命令をコピー</button><button data-shut>閉じる</button></div></div>` : "");
+    const html = group ? "" : brief(since) || (d.agents === false && !store.get("shut", []).includes("agents") ? `<div class="tip b" data-tip="agents">${badge("show")}<span><b>${t("AIとつなぐ")}</b><small>${t("AIからの質問に答えたり、案を見比べて選んだりできます。PCで次の命令を実行します。")}</small></span><div><button class="btn" data-copytext="mado agents on">${t("命令をコピー")}</button><button data-shut>${t("閉じる")}</button></div></div>` : "");
     if (html === s.drawnAI) return;
     const had = s.drawnAI !== undefined; s.drawnAI = html;
     if (!had) return void (box.innerHTML = html);
@@ -153,8 +153,8 @@ export const home = {
   // つながらない間は、いつの内容かを出したままにする。種類とフォルダの下に置き、並びは動かさない
   stale(s, on) {
     const el = $(".old", s.el); if (!el || s.old === on) return; s.old = on;
-    const t = store.get("home", {}).got, at = t && new Date(t).toLocaleTimeString("ja", { hour: "numeric", minute: "2-digit" }), today = t && new Date(t).toDateString() === new Date().toDateString();
-    el.innerHTML = on ? `<p class="note"><b>PCに接続できません</b><br>${t ? (today ? at : ago(t)) + "の内容を表示しています。" : ""}つながると、自動で新しくなります。</p>` : "";
+    const got = store.get("home", {}).got, at = got && new Date(got).toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" }), today = got && new Date(got).toDateString() === new Date().toDateString();
+    el.innerHTML = on ? `<p class="note"><b>${t("PCに接続できません")}</b><br>${got ? t("{at}の内容を表示しています。つながると、自動で新しくなります。", { at: today ? at : ago(got) }) : t("つながると、自動で新しくなります。")}</p>` : "";
   },
   resume(s) {
     const again = () => document.visibilityState === "visible" && this.load(s).catch(() => this.stale(s, true));
@@ -187,7 +187,7 @@ export const listed = (d) => (d.ls || []).filter((e) => pref.dots || base(e.p)[0
 // 中身が0バイトのファイルは、どの種類でも同じ画面にする
 export async function paintDoc(s, d) {
   if (d.s || !["md", "code", "text", "table", "html"].includes(d.k)) return (views[d.k] || views.other)(s, d);
-  s.drawn = false; s.body.innerHTML = hero(d.p, facts(d)) + `<div class="empty"><h1>中身は空です</h1><p>PCで書き込まれると、ここに表示します。</p></div>`; endCrumbs(s);
+  s.drawn = false; s.body.innerHTML = hero(d.p, facts(d)) + `<div class="empty"><h1>${t("中身は空です")}</h1><p>${t("PCで書き込まれると、ここに表示します。")}</p></div>`; endCrumbs(s);
 }
 // ---- ファイルとフォルダ。種類ごとの描き方をここに並べる ----
 // 枠の中が読めなかったときは、白いままになる。中から便りがなければ、PCに届くかを確かめる
@@ -203,10 +203,10 @@ export const views = {
     const pack = (l) => (l.length ? `<div class="list">${l.map((e) => row(e)).join("")}</div>` : "");
     const list = two ? pack(shown.filter((e) => e.k === "dir")) + `<div class="gap b"></div>` + pack(shown.filter((e) => e.k !== "dir")) : pack(shown);
     const tiles = s.grid ? lines("tiles", pics.map((e) => `<a href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="image" aria-label="${esc(base(e.p))}"><img class="th" src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async"></a>`), Math.max(3, Math.floor(innerWidth / 124))) : "";
-    const page = d.page ? `<a class="big page b" href="${esc(urlOf(d.page))}" data-p="${esc(d.page)}" data-k="html"><span><em>このフォルダはサイトです</em><b>ページを開く</b><small>${esc(d.page.slice(d.p.length + 1))}</small></span>${badge("html")}</a><div class="gap b"></div>` : "";
+    const page = d.page ? `<a class="big page b" href="${esc(urlOf(d.page))}" data-p="${esc(d.page)}" data-k="html"><span><em>${t("このフォルダはサイトです")}</em><b>${t("ページを開く")}</b><small>${esc(d.page.slice(d.p.length + 1))}</small></span>${badge("html")}</a><div class="gap b"></div>` : "";
     const put = () => {
-      s.body.innerHTML = hero(d.p, `${files.length}件${unseen ? ` · 隠しファイル${unseen}件` : ""}${d.hidden ? ` · 保護のため非表示${d.hidden}件` : ""}`) +
-        live(d.servers) + (d.scripts?.length ? `<h2 class="top b">動かせる命令</h2><div class="list">${scriptRows(d.p, d.scripts.length > 4 ? d.scripts.slice(0, 3) : d.scripts)}${d.scripts.length > 4 ? `<button class="more b" data-act="scripts">ほか${d.scripts.length - 3}件の命令</button>` : ""}</div><div class="gap b"></div>` : "") + page + list + (list && tiles ? `<div class="gap b"></div>` : "") + `${tiles}${files.length ? "" : (unseen ? `<div class="empty b"><h1>隠しファイルだけがあります</h1><p>名前が . で始まるもの${unseen}件を隠しています。</p><button class="btn" data-act="dots">表示する</button></div>` : d.hidden ? `<div class="empty b"><h1>表示できるファイルはありません</h1><p>鍵や認証情報の可能性があるもの${d.hidden}件は、保護のため表示しません。</p></div>` : `<div class="empty b"><h1>このフォルダは空です</h1><p>PCでファイルが作られると、ここに並びます。</p></div>`)}${FILL}`;
+      s.body.innerHTML = hero(d.p, `${t("{n}件", { n: files.length })}${unseen ? ` · ${t("隠しファイル{n}件", { n: unseen })}` : ""}${d.hidden ? ` · ${t("保護のため非表示{n}件", { n: d.hidden })}` : ""}`) +
+        live(d.servers) + (d.scripts?.length ? `<h2 class="top b">${t("動かせる命令")}</h2><div class="list">${scriptRows(d.p, d.scripts.length > 4 ? d.scripts.slice(0, 3) : d.scripts)}${d.scripts.length > 4 ? `<button class="more b" data-act="scripts">${t("ほか{n}件の命令", { n: d.scripts.length - 3 })}</button>` : ""}</div><div class="gap b"></div>` : "") + page + list + (list && tiles ? `<div class="gap b"></div>` : "") + `${tiles}${files.length ? "" : (unseen ? `<div class="empty b"><h1>${t("隠しファイルだけがあります")}</h1><p>${t("名前が . で始まるもの{n}件を隠しています。", { n: unseen })}</p><button class="btn" data-act="dots">${t("表示する")}</button></div>` : d.hidden ? `<div class="empty b"><h1>${t("表示できるファイルはありません")}</h1><p>${t("鍵や認証情報の可能性があるもの{n}件は、保護のため表示しません。", { n: d.hidden })}</p></div>` : `<div class="empty b"><h1>${t("このフォルダは空です")}</h1><p>${t("PCでファイルが作られると、ここに並びます。")}</p></div>`)}${FILL}`;
       endCrumbs(s);
     };
     if (!s.drawn) { put(); s.drawn = true; } else { const y = s.el.scrollTop, fresh = flip(keyed(s), () => { put(); s.el.scrollTop = y; }); if (s.updated) for (const el of fresh) flash(el); }
@@ -220,7 +220,7 @@ export const views = {
   },
   html(s, d) {
     let f = $("iframe", s.el);
-    if (!d.view) { s.body.innerHTML = head({ ...d, note: "" }) + `<div class="empty"><h1>ビルドが必要なページです</h1><p>${esc(d.note)}</p><button class="btn" data-act="source">整形せずに表示</button></div>`; s.body.classList.add("in"); endCrumbs(s); return; }
+    if (!d.view) { s.body.innerHTML = head({ ...d, note: "" }) + `<div class="empty"><h1>${t("ビルドが必要なページです")}</h1><p>${esc(d.note)}</p><button class="btn" data-act="source">${t("整形せずに表示")}</button></div>`; s.body.classList.add("in"); endCrumbs(s); return; }
     // 更新されたとき。枠の中で別のページへ進んでいても、そのページを読み直し、読んでいた位置に戻す
     if (f) { s.errs = []; s.showErrs(); s.again = s.y || 0; f.contentWindow.postMessage({ mado: "reload" }, "*"); return; }
     s.body.innerHTML = strip(base(d.p)) + `<div class="pane"><iframe class="web" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock" src="${esc(d.view)}" title="${esc(base(d.p))}"></iframe></div>`;
@@ -231,7 +231,7 @@ export const views = {
       if (data.mado === "at") { s.y = +data.y || 0; if (data.title) $(".strip span", s.el).textContent = data.title; s.heard(data.end); }
       else if (data.mado === "touch") s.touch(data);
       else if (data.mado === "err") s.wrong(data);
-      else if (data.mado === "sent") toast(data.text ? "AIに送りました" : "送りました。AIは次に話しかけたときに読めます");
+      else if (data.mado === "sent") toast(data.text ? t("AIに送りました") : t("送りました。AIは次に話しかけたときに読めます"));
       else if (data.mado === "full") toast(data.text);
       else if (data.mado === "open" && d.site && /^\/(?!\/)/.test(data.to)) source.location.replace(d.site + data.to); // 「/about」へ移ろうとした。サイトのフォルダの中で開く
     };
@@ -262,7 +262,7 @@ export const views = {
   },
   code(s, d) {
     const old = s.drawn && !d.chunk ? new Set($$(".l", s.el).map((l) => l.innerHTML)) : null, x = $(".src", s.el)?.scrollLeft || 0;
-    s.body.innerHTML = head(d) + (d.chunk ? `<div class="src wrap"><button class="load" data-prev hidden>前の部分を読む</button><div data-body></div><button class="load" data-next>続きを読む</button></div>`
+    s.body.innerHTML = head(d) + (d.chunk ? `<div class="src wrap"><button class="load" data-prev hidden>${t("前の部分を読む")}</button><div data-body></div><button class="load" data-next>${t("続きを読む")}</button></div>`
       : `<div class="src${pref.fold || d.k === "text" ? " wrap" : ""}" style="--d:${Math.max(2, String(d.lines || "").length)}">${d.html}</div>`);
     endCrumbs(s); s.drawn = true;
     if (d.chunk) return stream(s, d);
@@ -274,7 +274,7 @@ export const views = {
   audio(s, d) { player(s, d, `<audio controls preload="metadata" src="${esc(rawURL(d.p, d.v))}"></audio>`); },
   async pdf(s, d) { const m = await import(asset("pdfview.js")); if (!s.dead) await m.mount(s, d); },
   other(s, d) {
-    s.body.innerHTML = hero(d.p, facts(d)) + `<div class="empty"><h1>この形式は表示できません</h1><p>大きさは${bytes(d.s)}です。端末に保存すれば、対応するアプリで開けます。</p><a class="btn" href="${esc(rawURL(d.p))}?save" download>端末に保存</a></div>`; endCrumbs(s);
+    s.body.innerHTML = hero(d.p, facts(d)) + `<div class="empty"><h1>${t("この形式は表示できません")}</h1><p>${t("大きさは{size}です。端末に保存すれば、対応するアプリで開けます。", { size: bytes(d.s) })}</p><a class="btn" href="${esc(rawURL(d.p))}?save" download>${t("端末に保存")}</a></div>`; endCrumbs(s);
   },
 };
 views.text = views.code;
@@ -289,19 +289,19 @@ function sound(s, d, { media: m, keep = () => {} }) {
   m.addEventListener("error", async () => {
     if (s.dead) return; // 届かなかったのか、読めない形式なのかは、同じ番号で来る
     if (!(await fetch(rawURL(d.p), { method: "HEAD" }).then((r) => r.ok, () => false))) { if (!s.dead) s.fail(new Fail(AWAY, 0)); return; }
-    $(".meta", s.el).innerHTML = !d.s ? "中身は空です(0 B)。" : `このスマホのブラウザは、このファイルの圧縮形式を再生できません。<br><a href="${esc(rawURL(d.p))}?save" download>端末に保存して別のアプリで開く</a>`; }, { once: true });
+    $(".meta", s.el).innerHTML = !d.s ? t("中身は空です(0 B)。") : `${esc(t("このスマホのブラウザは、このファイルの圧縮形式を再生できません。"))}<br><a href="${esc(rawURL(d.p))}?save" download>${esc(t("端末に保存して別のアプリで開く"))}</a>`; }, { once: true });
   s.onPause = () => { keep(); m.pause(); };
   s.off.push(() => { m.pause(); m.removeAttribute("src"); m.load(); });
 }
 
 // ページの上の帯。題名と、PCの幅・誤り・全画面を置く
-const strip = (name) => `<div class="strip"><span>${esc(name)}</span><button class="ib err" data-act="errs" aria-label="ページのエラー" hidden>${icon("warn")}<b></b></button><button class="ib" data-act="wide" aria-pressed="false" aria-label="PCの幅で表示">${icon("wide")}</button><button class="ib" data-act="full" aria-label="全画面">${icon("full")}</button></div>`;
+const strip = (name) => `<div class="strip"><span>${esc(name)}</span><button class="ib err" data-act="errs" aria-label="${t("ページのエラー")}" hidden>${icon("warn")}<b></b></button><button class="ib" data-act="wide" aria-pressed="false" aria-label="${t("PCの幅で表示")}">${icon("wide")}</button><button class="ib" data-act="full" aria-label="${t("全画面")}">${icon("full")}</button></div>`;
 const PCW = 1280;
 function pane(s, f, key) {
   s.errs = [];
   s.showErrs = () => { const b = $(".err", s.el); if (!b) return; b.hidden = !s.errs.length; $("b", b).textContent = s.errs.length; };
   s.wrong = (m) => {
-    const e = { kind: String(m.kind), text: String(m.text), at: String(m.at || ""), n: 1 }, same = s.errs.find((x) => x.text === e.text && x.kind === e.kind);
+    const e = { kind: String(m.kind), text: m.tag ? t("<{tag}> を読み込めません: {url}", { tag: String(m.tag), url: String(m.text) }) : String(m.text), at: String(m.at || ""), n: 1 }, same = s.errs.find((x) => x.text === e.text && x.kind === e.kind);
     if (same) same.n++; else if (s.errs.length < 50) s.errs.push(e); s.showErrs();
   };
   // PCの画面の幅で描いてから、縮めて収める。細かい所は2本の指で広げて見る
@@ -313,8 +313,8 @@ function pane(s, f, key) {
 
 // 日本語は1分に500字、それ以外は1分に220語として、読む時間の目安を出す
 function readTime(nodes) {
-  const t = nodes.map((n) => n.textContent).join(" "), ja = (t.match(/[\u3040-\u30ff\u3400-\u9fff]/g) || []).length, en = (t.match(/[A-Za-z0-9]+/g) || []).length;
-  return ` · 約${Math.max(1, Math.round(ja / 500 + en / 220))}分`;
+  const text = nodes.map((n) => n.textContent).join(" "), cjk = (text.match(/[\u3040-\u30ff\u3400-\u9fff]/g) || []).length, en = (text.match(/[A-Za-z0-9]+/g) || []).length;
+  return ` · ${t("約{n}分", { n: Math.max(1, Math.round(cjk / 500 + en / 220)) })}`;
 }
 
 // ---- Markdown。更新されたら、変わった段落だけを差し替えて光らせる ----
@@ -346,8 +346,8 @@ function mark(s, els) {
   if (!els.length) return;
   if (els.length < 400) for (const el of els) flash(el);
   const seen = els.some((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight - 64; });
-  if (seen) toast("更新を反映しました");
-  else s.offer("変わった所へ", () => { els[0].scrollIntoView({ block: "center", behavior: "smooth" }); flash(els[0]); }, 6000);
+  if (seen) toast(t("更新を反映しました"));
+  else s.offer(t("変わった所へ"), () => { els[0].scrollIntoView({ block: "center", behavior: "smooth" }); flash(els[0]); }, 6000);
 }
 
 // CSSの色の名前を、計算済みの #rrggbb にする。図の部品は色の計算式を読めない
@@ -358,7 +358,7 @@ export function colorOf(name) {
 }
 
 // dress は、文書の部品に操作と印を付ける
-const LANG = { js: "JavaScript", ts: "TypeScript", tsx: "TSX", jsx: "JSX", py: "Python", go: "Go", rs: "Rust", rust: "Rust", sh: "シェル", bash: "シェル", shell: "シェル", console: "シェル", zsh: "シェル", yml: "YAML", yaml: "YAML", json: "JSON", html: "HTML", css: "CSS", sql: "SQL", md: "Markdown", toml: "TOML", diff: "差分", text: "テキスト", txt: "テキスト", kt: "Kotlin", kotlin: "Kotlin" };
+const LANG = { js: "JavaScript", ts: "TypeScript", tsx: "TSX", jsx: "JSX", py: "Python", go: "Go", rs: "Rust", rust: "Rust", sh: t("シェル"), bash: t("シェル"), shell: t("シェル"), console: t("シェル"), zsh: t("シェル"), yml: "YAML", yaml: "YAML", json: "JSON", html: "HTML", css: "CSS", sql: "SQL", md: "Markdown", toml: "TOML", diff: t("差分"), text: t("テキスト"), txt: t("テキスト"), kt: "Kotlin", kotlin: "Kotlin" };
 const MARKS = { note: "info", info: "info", tip: "tip", important: "info", warning: "warn", caution: "warn" }, FORM = { tip: "sunny", important: "cookie", warning: "penta", caution: "gem" };
 const press = (name, ic, label, on) => `<button class="ib" data-${name}${on == null ? "" : ` aria-pressed="${on}"`} aria-label="${label}">${icon(ic)}</button>`;
 function dress(roots) {
@@ -366,16 +366,16 @@ function dress(roots) {
     const lang = el.dataset.lang || "", text = $("code", el).textContent, n = text.trimEnd().split("\n").length;
     // 罫線で描いた図は、折り返すと形が崩れる。横に動かして見る
     const art = /[\u2500-\u257f]|^\s*\+[-=+]{3,}/m.test(text), fold = pref.fold && !art; if (art) el.dataset.art = "";
-    el.insertAdjacentHTML("afterbegin", `<div class="tools"><span>${esc(LANG[lang] || lang || "コード")}</span>${press("wrap", "wrap", "折り返し", fold)}${press("copy", "copy", "コードをコピー")}</div>`);
+    el.insertAdjacentHTML("afterbegin", `<div class="tools"><span>${esc(LANG[lang] || lang || t("コード"))}</span>${press("wrap", "wrap", t("折り返し"), fold)}${press("copy", "copy", t("コードをコピー"))}</div>`);
     $("pre", el).classList.toggle("wrap", fold);
-    if (n > 28) { el.classList.add("long"); el.insertAdjacentHTML("beforeend", `<button class="all" data-all>すべて表示(${n}行)</button>`); }
+    if (n > 28) { el.classList.add("long"); el.insertAdjacentHTML("beforeend", `<button class="all" data-all>${t("すべて表示({n}行)", { n })}</button>`); }
   }
   const tables = pick(roots, ".tbl").map((el) => [el, $(".sc", el)]).filter(([, sc]) => sc.scrollWidth > sc.clientWidth + 2);
   for (const [el, sc] of tables) {
     const names = $$("thead th", el).map((h) => h.textContent), rows = $$("tbody tr", el);
     for (const tr of rows) [...tr.children].forEach((td, i) => (td.dataset.h = names[i] || ""));
     el.classList.add("wide"); el.classList.toggle("cards", !!pref.cards);
-    el.insertAdjacentHTML("afterbegin", `<div class="tools"><span>${rows.length}行</span>${press("cards", "cards", "1行ずつのカードで見る", !!pref.cards)}</div>`);
+    el.insertAdjacentHTML("afterbegin", `<div class="tools"><span>${t("{rows}行", { rows: rows.length })}</span>${press("cards", "cards", t("1行ずつのカードで見る"), !!pref.cards)}</div>`);
     sc.addEventListener("scroll", () => el.classList.toggle("moved", sc.scrollLeft > 4), { passive: true });
   }
   // 長い名前は、区切りの記号の後で折る。文の中では、行に収まらない長さのものだけ。表の幅を測った後でないと、広い表が狭く数えられる
@@ -436,12 +436,12 @@ async function chart(charts) {
   } });
   for (const el of charts) {
     const src = (el.src ??= el.textContent); delete el.dataset.raw;
-    try { el.innerHTML = (await mermaid.render("mm" + (loaded.n = (loaded.n || 0) + 1), src)).svg; } catch { el.classList.remove("chart"); el.textContent = src; el.insertAdjacentHTML("beforebegin", `<p class="note">図の書き方に誤りがあるため、元の文字を表示しています。</p>`); continue; }
+    try { el.innerHTML = (await mermaid.render("mm" + (loaded.n = (loaded.n || 0) + 1), src)).svg; } catch { el.classList.remove("chart"); el.textContent = src; el.insertAdjacentHTML("beforebegin", `<p class="note">${t("図の書き方に誤りがあるため、元の文字を表示しています。")}</p>`); continue; }
     const svg = $("svg", el);
     if (svg) {
       // 横に長い図は、文字が読める大きさで止めて横に動かす
       const w = svg.viewBox.baseVal.width; Object.assign(svg.style, { maxWidth: w * 1.2 + "px", minWidth: w * 0.7 + "px" });
-      el.innerHTML = `<div class="tools"><span>図</span><button class="ib" data-grow aria-label="図を拡大">${icon("open")}</button></div><div class="sc" data-grow></div>`; el.lastChild.append(svg);
+      el.innerHTML = `<div class="tools"><span>${t("図")}</span><button class="ib" data-grow aria-label="${t("図を拡大")}">${icon("open")}</button></div><div class="sc" data-grow></div>`; el.lastChild.append(svg);
     }
     el.dataset.done = 1;
   }

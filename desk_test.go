@@ -31,6 +31,7 @@ func post(h http.Handler, target, body string, header ...string) *httptest.Respo
 
 // 道具の呼び出しからスマホの答えまでを、本物のサーバーとMCPのやりとりで通す。
 func TestMCP(t *testing.T) {
+	t.Setenv("LC_ALL", "ja_JP.UTF-8")
 	home, s, h := setup(t)
 	write(t, home+"/data/key", "")
 	srv := httptest.NewServer(h)
@@ -202,6 +203,7 @@ func TestWritesAreNarrow(t *testing.T) {
 }
 
 func TestKeep(t *testing.T) {
+	t.Setenv("LC_ALL", "ja_JP.UTF-8")
 	home, s, h := setup(t)
 	write(t, home+"/p/form/a.html", "<p>a</p>")
 	write(t, home+"/p/form/b.html", "<p>b</p>")

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_in_mado">Open in mado</string>
+
+    <string name="guide_title">Install from mado on your PC</string>
+    <string name="guide_body">No PC is linked to this app yet. Run mado setup on your PC, scan the QR code, and tap \"Install app\" on the page. You can install over this app.</string>
+    <string name="close">Close</string>
+
+    <string name="files_summary">PC files</string>
+    <string name="read_only">Read-only</string>
+    <string name="cant_connect_pc">Can\'t connect to your PC</string>
+    <string name="cant_connect_pc_check">Can\'t connect to your PC. Check that your PC is on and awake.</string>
+    <string name="new_files">New files</string>
+
+    <string name="tailscale_needs_auth">Approve this device in the Tailscale admin console.</string>
+
+    <string name="connect_pc_title">Connect to your PC</string>
+    <string name="connect_pc_body">Device Tailscale is off. Connect with built-in Tailscale to use mado without turning it on. You\'ll sign in to Tailscale in your browser once.</string>
+    <string name="connect_builtin">Connect in this app</string>
+    <string name="open_tailscale">Open Tailscale app</string>
+    <string name="waiting_login_title">Waiting for sign-in</string>
+    <string name="waiting_login_body">Sign in to Tailscale in your browser and approve this device, then return to this app.</string>
+    <string name="open_login_page">Open sign-in page</string>
+    <string name="cancel">Cancel</string>
+    <string name="tailscale_failed_title">Couldn\'t connect to Tailscale</string>
+    <string name="tailscale_failed_body">Try connecting again, or check the connection in the Tailscale app.</string>
+    <string name="reconnect">Try again</string>
+    <string name="connecting_pc">Connecting to your PC</string>
+    <string name="connecting_slow">Taking longer than usual. Check that your PC is on and awake.</string>
+    <string name="cant_open_tailscale">Can\'t open Tailscale app</string>
+
+    <string name="enable_builtin">Enable built-in Tailscale</string>
+    <string name="sign_out_builtin">Sign out of built-in Tailscale</string>
+    <string name="sign_out_confirm">Sign out of built-in Tailscale? You\'ll need to sign in again next time.</string>
+    <string name="sign_out">Sign out</string>
+    <string name="open_links_setting">Open mado links in this app</string>
+    <string name="connected_builtin">Connected via built-in Tailscale</string>
+    <string name="connected_device">Connected via device Tailscale</string>
+    <string name="ai_app_title">AI app</string>
+    <string name="check_pc_awake">Check that your PC is on and awake.</string>
+    <string name="no_file_picker">No app available to pick files</string>
+    <string name="no_app_to_open">No app available to open this</string>
+    <string name="downloading_update">Downloading update</string>
+    <string name="saving_file">Saving: %1$s</string>
+    <string name="save_failed">Couldn\'t save. Please try again</string>
+    <string name="saved_to_downloads">Saved to Downloads: %1$s</string>
+
+    <string name="channel_ask">Questions from AI</string>
+    <string name="channel_ask_desc">When AI is waiting for a reply</string>
+    <string name="channel_done">Results</string>
+    <string name="channel_done_desc">When work finishes or something is ready to review</string>
+    <string name="channel_stay">PC connection</string>
+    <string name="channel_stay_desc">While connected to receive notifications</string>
+    <string name="connected_to_pc">Connected to your PC</string>
+    <string name="waiting_for_reply">Waiting for reply</string>
+    <string name="results">Results</string>
+    <string name="reply_with_text">Reply</string>
+    <string name="reply_to_ai">Reply to AI</string>
+    <string name="open_ai_app">Open AI app</string>
+    <string name="sent_to_ai">Sent to AI</string>
+    <string name="sending">Sending</string>
+    <string name="ai_not_waiting_tap">AI isn\'t waiting right now. Tap to copy your reply to your AI app</string>
+    <string name="send_failed_tap">Couldn\'t send. Tap to finish and send your reply</string>
+</resources>

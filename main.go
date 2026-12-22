@@ -169,7 +169,9 @@ func linkTo(p string, fence *Fence, names Names, servers *Servers) (label, u str
 		n, err = fence.Resolve(strings.TrimSuffix(abs, m[0]))
 	}
 	if errors.Is(err, os.ErrNotExist) {
-		err = errors.New("見つかりません")
+		err = errors.New(tr(cliJa(), "見つかりません"))
+	} else if err != nil {
+		err = errors.New(errText(cliJa(), err))
 	}
 	if err != nil {
 		return "", "", err
@@ -183,9 +185,10 @@ func linkTo(p string, fence *Fence, names Names, servers *Servers) (label, u str
 
 func main() {
 	log.SetFlags(0)
-	dir := flag.String("dir", "", "config.json と data を置くフォルダ(既定は bin の1つ上)")
+	ja := cliJa()
+	dir := flag.String("dir", "", tr(ja, "config.json と data を置くフォルダ(既定は bin の1つ上)"))
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, `使い方:
+		fmt.Fprintln(os.Stderr, tr(ja, `使い方:
   mado link <パス>…      スマホで開けるURLを表示する。main.go:42 のように行も指せる
   mado link http://localhost:5173/…  動いている開発サーバーを、スマホで開くURLを表示する
   mado link -m <パス>…   [ファイル名](URL) の形で表示する。チャットに貼るとき用
@@ -193,7 +196,7 @@ func main() {
   mado mcp               AIのアプリから呼ばれ、標準入出力で道具を渡す(MCP)
   mado setup             このPCで使えるようにして、スマホで読み取るQRコードを出す
   mado serve             サーバーを動かす
-  mado version           版を表示する`)
+  mado version           版を表示する`))
 	}
 	flag.Parse()
 	if *dir == "" {
@@ -227,7 +230,7 @@ func main() {
 		log.Fatal(serve(*dir, c, home))
 	case "link":
 		fs := flag.NewFlagSet("link", flag.ExitOnError)
-		md := fs.Bool("m", false, "[ファイル名](URL) の形で表示する")
+		md := fs.Bool("m", false, tr(ja, "[ファイル名](URL) の形で表示する"))
 		_ = fs.Parse(flag.Args()[1:])
 		out, err := phoneLinks(*dir, c, home, fs.Args(), *md)
 		for _, u := range out {

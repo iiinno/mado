@@ -97,7 +97,7 @@ func (s *Server) handleGate(w http.ResponseWriter, r *http.Request, gate int) {
 	}
 	var err error
 	if v.to, err = s.servers.find(v.port); err != nil {
-		s.stopped(w, v, err)
+		s.stopped(w, r, v, err)
 		return
 	}
 	r = r.WithContext(context.WithValue(r.Context(), gateKey{}, v))
@@ -141,7 +141,7 @@ func (s *Server) newProxy() *httputil.ReverseProxy {
 		ModifyResponse: s.fromLocal,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() == nil {
-				s.stopped(w, visitOf(r), err)
+				s.stopped(w, r, visitOf(r), err)
 			}
 		},
 	}
@@ -317,23 +317,29 @@ func keepCookie(c string, port int, https bool) string {
 }
 
 // stopped は、開発サーバーにつながらないときの画面。起動し直されたら、自分で開き直す。
-func (s *Server) stopped(w http.ResponseWriter, v *visit, err error) {
-	code, head, text := http.StatusBadGateway, "サーバーにつながりません", err.Error()
+func (s *Server) stopped(w http.ResponseWriter, r *http.Request, v *visit, err error) {
+	ja := reqJa(r)
+	code, head, text := http.StatusBadGateway, tr(ja, "サーバーにつながりません"), errText(ja, err)
 	if errors.Is(err, errNoServer) {
-		head, text = "サーバーが止まっています", fmt.Sprintf("PCで localhost:%d をもう一度動かすと、自動で開きます。", v.port)
+		head, text = tr(ja, "サーバーが止まっています"), trf(ja, "PCで localhost:%d をもう一度動かすと、自動で開きます。", v.port)
 	}
 	s.servers.refresh()
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Vary", "Accept-Language")
 	if !v.page {
 		http.Error(w, text, code)
 		return
 	}
+	lang := "en"
+	if ja {
+		lang = "ja"
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
-	fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>%s</title>
+	fmt.Fprintf(w, `<!doctype html><html lang="%s"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>%s</title>
 <style>body{font:16px/1.7 system-ui,sans-serif;margin:0;padding:30vh 32px;text-align:center;background:light-dark(#eef1f2,#181c1d);color:light-dark(#181c1d,#dfe3e4)}h1{font-size:24px;margin:0 0 8px}</style>
 <h1>%s</h1><p>%s</p>
-<script>setInterval(async()=>{try{const r=await fetch(location.href,{method:"HEAD"});if(r.status!==502)location.reload()}catch{}},2000)</script>`, html.EscapeString(head), html.EscapeString(head), html.EscapeString(text))
+<script>setInterval(async()=>{try{const r=await fetch(location.href,{method:"HEAD"});if(r.status!==502)location.reload()}catch{}},2000)</script>`, lang, html.EscapeString(head), html.EscapeString(head), html.EscapeString(text))
 }
 
 // handleServer は、localhost:5173 を開くためのURLを返す。
@@ -346,7 +352,7 @@ func (s *Server) handleServer(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errNoServer) {
 			code = http.StatusNotFound
 		}
-		http.Error(w, err.Error(), code)
+		http.Error(w, errText(reqJa(r), err), code)
 		return
 	}
 	p, _ := s.servers.find(port)

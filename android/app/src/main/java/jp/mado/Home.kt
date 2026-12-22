@@ -46,7 +46,7 @@ class Guide : Activity() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         setContentView(Cover(this).apply {
-            show("PCのmadoから入れてください", "このアプリには、つなぐPCがまだ設定されていません。PCで mado setup を実行し、表示されたQRコードを読み取って、開いた画面の「アプリを入れる」を押してください。そのまま上書きできます。", "閉じる" to { finish() })
+            show(getString(R.string.guide_title), getString(R.string.guide_body), getString(R.string.close) to { finish() })
         })
     }
 }

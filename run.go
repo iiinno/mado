@@ -121,9 +121,10 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		port, _ := strconv.Atoi(p)
 		in.Dir = s.servers.last(port)
 	}
+	ja := reqJa(r)
 	n, err := s.fence.Resolve(in.Dir)
 	if err != nil {
-		fail(w, err)
+		fail(w, r, err)
 		return
 	}
 	if r.Method == "GET" && in.Name == "" {
@@ -131,7 +132,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !slices.ContainsFunc(scriptsIn(n.real), func(x Script) bool { return x.Name == in.Name }) {
-		http.Error(w, "package.json に「"+in.Name+"」という命令はありません", http.StatusNotFound)
+		http.Error(w, trf(ja, "package.json に「%s」という命令はありません", in.Name), http.StatusNotFound)
 		return
 	}
 	unit := unitOf(n.real, in.Name)
@@ -139,14 +140,14 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		if in.Stop {
 			if out, err := systemctl("stop", unit); err != nil {
 				log.Print("run: ", out)
-				http.Error(w, "止められませんでした。少し待って、もう一度試してください", http.StatusInternalServerError)
+				http.Error(w, tr(ja, "止められませんでした。少し待って、もう一度試してください"), http.StatusInternalServerError)
 				return
 			}
 			s.servers.refresh()
 		} else if !running(unit) {
 			if err := start(n.real, in.Name, unit); err != nil {
 				log.Print("run: ", err)
-				http.Error(w, "動かせませんでした。PCで同じ命令を試すと、理由が分かります", http.StatusInternalServerError)
+				http.Error(w, tr(ja, "動かせませんでした。PCで同じ命令を試すと、理由が分かります"), http.StatusInternalServerError)
 				return
 			}
 			s.servers.refresh()

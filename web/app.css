@@ -279,7 +279,7 @@ button.more { width: 100%; text-align: left; } .proj { margin: 0; padding: var(-
 .md details .code, .md details .tbl { background: var(--page); }
 .md .display { overflow-x: auto; overflow-y: hidden; display: block; padding: var(--s-8) 0; }
 .md .chart { padding: 20px; border-radius: var(--r-20); background: var(--raised); overflow: hidden; text-align: center; margin-bottom: 1.15em; } .md .chart:not([data-done], [data-raw]) { color: transparent; min-height: 120px; }
-.md .chart:not([data-done])::before { content: "図を用意しています"; display: block; color: var(--text-2); font-size: var(--t-14); font-weight: 600; } .md .chart[data-raw] { text-align: left; white-space: pre-wrap; font: .8125em/1.65 var(--mono); } .md .chart[data-raw]::before { content: "図の部品がまだ届いていません。元の文字を表示しています"; margin-bottom: var(--s-8); font-family: system-ui, sans-serif; }
+.md .chart:not([data-done])::before { content: var(--chart-wait, "図を用意しています"); display: block; color: var(--text-2); font-size: var(--t-14); font-weight: 600; } .md .chart[data-raw] { text-align: left; white-space: pre-wrap; font: .8125em/1.65 var(--mono); } .md .chart[data-raw]::before { content: var(--chart-raw, "図の部品がまだ届いていません。元の文字を表示しています"); margin-bottom: var(--s-8); font-family: system-ui, sans-serif; }
 .md .chart[data-done]:has(.sc) { padding: 0; text-align: left; } .chart .sc { padding: 0 20px 20px; overflow-x: auto; overscroll-behavior-x: contain; cursor: zoom-in; }
 .md .chart .sc > svg { display: block; margin: 0 auto; stroke: none; fill: revert; stroke-width: revert; width: 100%; height: auto; }
 .md .footnotes { margin-top: 2.5em; padding: var(--s-4) 20px; border-radius: var(--r-20); background: var(--surface); font-size: .9em; } .md .footnotes hr { display: none; }
