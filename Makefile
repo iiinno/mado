@@ -63,4 +63,4 @@ packages:
 			$(GO) -o $$out/bin/mado . && tar -C dist/release/$$t --owner=0 --group=0 -czf dist/release/mado-$$t.tar.gz mado; \
 		fi || exit 1; \
 	done
-	cd dist/release && sha256sum mado-*.tar.gz mado-*.zip > SHA256SUMS && cat SHA256SUMS
+	cd dist/release && sha256sum *.* > ../SHA256SUMS && mv ../SHA256SUMS . && cat SHA256SUMS
