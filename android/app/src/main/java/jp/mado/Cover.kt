@@ -7,12 +7,15 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.content.res.ColorStateList
+import android.graphics.text.LineBreakConfig
+import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.Locale
 
 /** PCにつながるまでの案内。画面の上に重ね、つながれば消える。 */
 class Cover(context: Context) : FrameLayout(context) {
@@ -65,6 +68,8 @@ class Cover(context: Context) : FrameLayout(context) {
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (height > 0) dp(height) else LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
 
     private fun text(size: Float, bold: Boolean = false) = TextView(context).apply {
+        textLocale = Locale.JAPAN
+        if (Build.VERSION.SDK_INT >= 33) lineBreakWordStyle = LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE // ことばの途中で折らない
         textSize = size
         setLineSpacing(0f, 1.3f)
         if (bold) typeface = Typeface.DEFAULT_BOLD

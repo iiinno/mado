@@ -237,11 +237,11 @@ func (s *Snapshot) hit(e *Entry) Hit {
 
 // Recent は新しい順。1つのフォルダが一覧を埋めないように、フォルダごとに perDir 件までにする。
 func (s *Snapshot) Recent(want func(Kind) bool, limit, perDir int) []Hit {
-	cutoff := time.Now().AddDate(0, 0, -60).UnixMilli()
+	noise := s.noise(time.Now().AddDate(0, 0, -60).UnixMilli())
 	var cand []*Entry
 	for i := range s.entries {
 		e := &s.entries[i]
-		if e.isDir || e.mtime < cutoff || generated(e.name) {
+		if noise(e) {
 			continue
 		}
 		if !strings.Contains(e.name, ".") && e.size > 256<<10 {

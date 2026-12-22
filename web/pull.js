@@ -6,7 +6,7 @@ import { badge } from "./shapes.js";
 // 引いた分だけ、行き先の札が形を変えて手応えを返す
 const NEED = 110, FAR = 190; // 画面の端で触り始めたときと、読み進めた勢いのまま端に着いたときに、要る長さ
 const peek = $("#peek");
-export const card = ([p, k], n, count, where) => `${badge(k)}<span><small>${n > 0 ? "次" : "前"}のファイル${count ? " · " + count : ""}</small><b>${esc(base(p))}</b>${where ? `<small>${esc(where)}</small>` : ""}</span><em>はなすと開く</em>`;
+export const card = ([p, k], n, count, where) => `${badge(k)}<span><small>${n > 0 ? "次" : "前"}のファイル${count ? " · " + count : ""}</small><b>${esc(base(p))}</b>${where ? `<small>${esc(where)}</small>` : ""}</span><em aria-hidden="true">はなすと開く</em>`;
 
 // near(s, dir) は行き先の札を、go(dir, shift, v) は移る動きを受け持つ
 export function puller({ near, go }) {
@@ -19,7 +19,7 @@ export function puller({ near, go }) {
     const slow = now - g.t > 60; g.t = now;
     g.s.el.style.transition = slow ? "transform .2s linear" : ""; m.classList.toggle("slow", slow);
     m.style.setProperty("--p", p.toFixed(3));
-    if (armed !== g.armed) { g.armed = armed; m.classList.toggle("armed", armed); tick(armed ? "firm" : "tick"); }
+    if (armed !== g.armed) { g.armed = armed; g.since = now; m.classList.toggle("armed", armed); tick(armed ? "firm" : "tick"); }
     g.shift = shiftOf(d);
     if (!reduced()) g.s.el.style.transform = `translateY(${-g.dir * g.shift}px)`;
   }
@@ -52,7 +52,7 @@ export function puller({ near, go }) {
     },
     end(ok = true) {
       if (!g) return;
-      const { dir, armed } = g, shift = dir && Math.abs(new DOMMatrix(getComputedStyle(g.s.el).transform).f), v = -g.speed.get() * dir;
+      const { dir } = g, armed = g.armed && performance.now() - g.since > 120, shift = dir && Math.abs(new DOMMatrix(getComputedStyle(g.s.el).transform).f), v = -g.speed.get() * dir;
       if (dir && armed && ok && v > -300) { hide(false, true); go(dir, shift, Math.max(0, v)); } else if (dir) hide();
       g = null;
     },

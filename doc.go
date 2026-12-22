@@ -41,7 +41,7 @@ type Doc struct {
 	Page    string    `json:"page,omitempty"`  // フォルダをサイトとして開くときの入り口
 	Chunk   *Chunk    `json:"chunk,omitempty"` // 大きなテキストの最初の1回分
 	Note    string    `json:"note,omitempty"`
-	Entries []Hit     `json:"ls,omitempty"`
+	Entries []Hit     `json:"ls,omitzero"`
 	Hidden  int       `json:"hidden,omitempty"`
 	Servers []Live    `json:"servers,omitempty"` // このフォルダで動いている開発サーバー
 	Scripts []Script  `json:"scripts,omitempty"` // package.json に書いてある、動かせる命令
@@ -69,7 +69,7 @@ func (s *Server) version(n *Node) string {
 		}
 		return v
 	}
-	entries, _ := s.list(n)
+	entries, _, _ := s.list(n)
 	return dirVersion(entries)
 }
 
@@ -82,8 +82,11 @@ func dirVersion(entries []Hit) string {
 }
 
 // list はフォルダの中身を返す。見せない項目は件数だけを数える。
-func (s *Server) list(n *Node) (entries []Hit, hidden int) {
-	items, _ := os.ReadDir(n.real)
+func (s *Server) list(n *Node) (entries []Hit, hidden int, err error) {
+	items, err := os.ReadDir(n.real)
+	if err != nil {
+		return nil, 0, err
+	}
 	entries = make([]Hit, 0, len(items))
 	for _, it := range items {
 		full := n.path + "/" + it.Name()
@@ -107,7 +110,7 @@ func (s *Server) list(n *Node) (entries []Hit, hidden int) {
 		}
 		entries = append(entries, Hit{Path: full, Kind: k, Time: info.ModTime().UnixMilli(), Size: info.Size()})
 	}
-	return entries, hidden
+	return entries, hidden, nil
 }
 
 // decodeText は文字コードを判定してUTF-8にする。日本語のCSVや古い文書に多い Shift_JIS と EUC-JP も読む。
@@ -159,7 +162,10 @@ func (s *Server) buildDoc(n *Node, source bool) (*Doc, error) {
 	d := &Doc{Path: n.path, Size: n.info.Size(), Time: n.info.ModTime().UnixMilli()}
 	if n.info.IsDir() {
 		d.Kind = KDir
-		d.Entries, d.Hidden = s.list(n)
+		var err error
+		if d.Entries, d.Hidden, err = s.list(n); err != nil {
+			return nil, err
+		}
 		d.Version = dirVersion(d.Entries)
 		if p, raw := s.pageOf(n.real); !raw && p != "" {
 			d.Page = n.path + strings.TrimPrefix(p, n.real)

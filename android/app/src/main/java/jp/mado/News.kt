@@ -18,11 +18,14 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import kotlin.concurrent.thread
@@ -155,27 +158,45 @@ object Notes {
 
     private fun send(c: Context, id: String, pick: String?, i: Int): PendingIntent = PendingIntent.getBroadcast(c, i,
         Intent(c, Reply::class.java).setData(Uri.parse("mado:$id/$i")).putExtra("id", id).putExtra("pick", pick),
-        PendingIntent.FLAG_UPDATE_CURRENT or if (pick == null && android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else if (pick == null) 0 else PendingIntent.FLAG_IMMUTABLE)
+        PendingIntent.FLAG_UPDATE_CURRENT or if (pick == null && Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else if (pick == null) 0 else PendingIntent.FLAG_IMMUTABLE)
 
     /** 答えた後。文字で答えた知らせは、消すだけだと画面に残るので、結果に置き換える。伝わったときは、少しして消える。 */
-    fun sent(c: Context, id: String, text: String?) = manager(c).notify(id, 1, Notification.Builder(c, DONE).setSmallIcon(R.drawable.note).setColor(c.getColor(R.color.action))
-        .setContentTitle(text ?: "AIに伝えました").setContentIntent(page(c, "/ai/$id")).setAutoCancel(true).setOnlyAlertOnce(true).apply { if (text == null) setTimeoutAfter(2500) }.build())
+    fun sent(c: Context, id: String, text: String?, kept: String = "") = manager(c).notify(id, 1, Notification.Builder(c, DONE).setSmallIcon(R.drawable.note).setColor(c.getColor(R.color.action))
+        .setContentTitle(text ?: "AIに伝えました").setContentIntent(page(c, "/ai/$id$kept")).setAutoCancel(true).setOnlyAlertOnce(true).apply { if (text == null) setTimeoutAfter(2500) }.build())
 }
 
-/** 知らせの上で答える。 */
+/** 知らせの上で答える。受け取る側に許されるのは10秒なので、送る仕事は Send に任せる。 */
 class Reply : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent) {
         val id = intent.getStringExtra("id") ?: return
-        val pick = intent.getStringExtra("pick"); val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("text")?.toString().orEmpty()
+        val set = PersistableBundle().apply {
+            putString("id", id); putString("pick", intent.getStringExtra("pick"))
+            putString("text", RemoteInput.getResultsFromIntent(intent)?.getCharSequence("text")?.toString().orEmpty())
+        }
         Notes.replied = id
-        val wait = goAsync()
+        Notes.sent(c, id, "送っています", Send.kept(set)) // 押せたことをすぐに示し、二重に押させない
+        c.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(id.hashCode() or 2, ComponentName(c, Send::class.java)).setExtras(set)
+            .apply { if (Build.VERSION.SDK_INT >= 31) setExpedited(true) else setOverrideDeadline(0) }.build())
+    }
+}
+
+class Send : JobService() {
+    override fun onStartJob(p: JobParameters): Boolean {
+        val id = p.extras.getString("id")!!; val c = applicationContext
         thread {
             try {
-                val body = JSONObject().put("id", id).put("text", text).put("pick", org.json.JSONArray(listOfNotNull(pick)))
+                val body = JSONObject().put("id", id).put("text", p.extras.getString("text")).put("pick", JSONArray(listOfNotNull(p.extras.getString("pick"))))
                 val heard = JSONObject(Pc.use(c) { Pc.text(c, "/api/answer", body.toString()) }).getBoolean("heard")
-                Notes.sent(c, id, if (heard) null else "AIは待っていません。押して、答えをAIアプリに貼ってください")
-            } catch (e: Exception) { Notes.sent(c, id, "送れませんでした。押すと、madoで答えられます") } finally { wait.finish() }
+                Notes.sent(c, id, if (heard) null else "AIはいま待っていません。押すと、答えをAIアプリに渡せます")
+            } catch (e: Exception) { Notes.sent(c, id, "送れませんでした。押すと、書いた答えの続きから送れます", kept(p.extras)) } finally { jobFinished(p, false) }
         }
+        return true
+    }
+    override fun onStopJob(p: JobParameters) = false
+
+    companion object {
+        /** 書いた答えを持って開くための、URLの続き。#の後なので、PCには届かない。 */
+        fun kept(b: PersistableBundle) = "#" + listOfNotNull(b.getString("text")?.takeIf { it.isNotEmpty() }?.let { "say=" + Uri.encode(it) }, b.getString("pick")?.let { "pick=" + Uri.encode(it) }).joinToString("&")
     }
 }
 

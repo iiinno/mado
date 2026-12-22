@@ -1,7 +1,7 @@
-import { $, $$, esc, base, urlOf, rawURL, thumbURL, icon, store, ago, toast, api, post, native } from "./util.js";
+import { $, $$, esc, base, urlOf, rawURL, thumbURL, icon, store, ago, toast, api, post, native, why, away } from "./util.js";
 import { badge } from "./shapes.js";
 import { spring, reduced, tick } from "./motion.js";
-import { PICTURED, placeName, flash } from "./views.js";
+import { PICTURED, placeName, flash, row } from "./views.js";
 
 // AIからの質問と、できたもの。PCから届いたものを1つだけ持ち、トップ画面とAIの画面が同じものを描く
 export const isAI = (k) => /^:ai\b/.test(k);
@@ -14,7 +14,7 @@ const got = ({ data }) => { now = JSON.parse(data); store.set("desk", now); for 
 // 見ている画面がある間だけ、PCとつなぐ。変わったときだけ届くので、待っている間は何も通らない
 function sync() {
   clearTimeout(rest);
-  if (eyes.size && document.visibilityState === "visible") { if (!es || es.readyState === 2) { es = new EventSource("/api/desk"); es.onmessage = got; } } else rest = setTimeout(() => { es?.close(); es = null; }, 400);
+  if (eyes.size && document.visibilityState === "visible") { if (!es || es.readyState === 2) { es = new EventSource("/api/desk"); es.onmessage = got; es.onerror = () => es?.readyState === 2 && (rest = setTimeout(sync, 4000)); } } else rest = setTimeout(() => { es?.close(); es = null; }, 400);
 }
 document.addEventListener("visibilitychange", sync);
 export const desk = {
@@ -24,9 +24,13 @@ export const desk = {
   ask: (id) => now.cards.find((c) => c.id === id),
 };
 
+// 答えの書きかけ。送るまで、質問ごとにこのスマホに残す
+const drafts = () => store.get("draft", {});
+const draft = (id, v) => { const all = drafts(); delete all[id]; if (v && (v.text || v.pick.length)) all[id] = v; store.set("draft", Object.fromEntries(Object.entries(all).slice(-20))); };
+const keep = (s) => draft(ai.key(s), { text: $("textarea", s.el)?.value ?? "", pick: [...(s.picked || [])] });
 const open1 = (c) => c.ask && !c.answer;
-const cardRow = (c) => `<a class="row b ai${open1(c) ? " is-wait" : ""}" data-key="ai:${c.id}" href="/ai/${c.id}" data-p=":ai:${c.id}" data-k="ai">${badge(c.ask ? "ask" : "show")}<span><b>${esc(c.text)}</b><small>${who(c.agent)} · ${place(c.dir)} · ${c.answer ? "回答済み" : ago(c.at)}</small></span></a>`;
-const call = (c) => `<a class="big b call" data-key="ai:${c.id}" href="/ai/${c.id}" data-p=":ai:${c.id}" data-k="ai"><span><em>${who(c.agent)}が答えを待っています</em><b>${esc(c.text)}</b><small>${c.items?.length ? c.items.length + "つの案 · " : ""}${place(c.dir)}</small></span>${badge("ask")}</a>`;
+const cardRow = (c) => `<a class="row b ai${open1(c) ? " is-wait" : ""}" data-key="ai:${c.id}" href="/ai/${c.id}" data-p=":ai:${c.id}" data-k="ai">${badge(c.answer ? "done" : c.ask ? "ask" : "show")}<span><b>${esc(c.text)}</b><small>${who(c.agent)} · ${place(c.dir)} · ${ago(c.at)}</small></span></a>`;
+const call = (c) => `<a class="big b call" data-key="ai:${c.id}" href="/ai/${c.id}" data-p=":ai:${c.id}" data-k="ai"><span><em>${who(c.agent)}が答えを待っています</em><b>${esc(c.text)}</b><small>${drafts()[c.id] ? "書きかけあり · " : ""}${c.items?.length ? c.items.length + "つの案 · " : ""}${place(c.dir)}</small></span>${badge("ask")}</a>`;
 
 // トップ画面に出す分。まだ答えていない質問と、前に見てから届いたものだけを並べる
 export function brief(since) {
@@ -40,7 +44,7 @@ export function brief(since) {
 const sec = (name, rows) => (rows.length ? `<h2 class="top b">${name}</h2><div class="list">${rows.join("")}</div>` : "");
 function drawAll(s) {
   const c = now.cards;
-  s.body.innerHTML = `<header class="hero b"><h1>AIから</h1></header>` + (c.length ? sec("答えを待っています", c.filter(open1).map(cardRow)) + sec("できたもの", c.filter((x) => !x.ask).map(cardRow)) + sec("答えた質問", c.filter((x) => x.answer).map(cardRow)) : empty()) + `<div class="fill b"></div>`;
+  s.body.innerHTML = `<header class="hero b"><h1>AIから</h1></header>` + (c.length ? sec("答えを待っています", c.filter(open1).map(cardRow)) + sec("できたもの", c.filter((x) => !x.ask).map(cardRow)) + sec("回答済み", c.filter((x) => x.answer).map(cardRow)) : empty()) + `<div class="fill b"></div>`;
 }
 const empty = () => `<div class="empty b"><h1>まだ届いていません</h1>` + (now.agents ? `<p>AIに「madoで見せて」「madoで選ばせて」と頼むと、ここに届きます。</p></div>`
   : `<p>PCで次の命令を実行すると、AIがここに質問やできたものを出せるようになります。</p><button class="btn" data-copytext="mado agents on">${icon("copy")} mado agents on</button></div>`);
@@ -50,24 +54,27 @@ const toAI = (text) => (native ? `<button class="btn wide" data-act="aiapp">${ic
 function choice(c, it, i, picked) {
   const on = picked.has(it.name), pic = PICTURED.has(it.k) ? `<img src="${esc(it.k === "image" ? rawURL(it.p, it.t) : thumbURL(it))}" alt="" loading="lazy">` : "";
   const see = it.p ? `<a class="see${pic ? "" : " flat"}" href="${esc(urlOf(it.p))}" data-p="${esc(it.p)}" data-k="${it.k}">${pic}${badge(it.k)}<span>開いて見る</span></a>` : "";
-  return `<div class="choice b" data-n="${i}">${see}${c.ask ? `<button class="pickb" role="${c.many ? "checkbox" : "radio"}" aria-checked="${on}" data-pick="${esc(it.name)}"><i>${icon("check")}</i><b>${esc(it.name)}</b></button>` : `<p class="pickb"><b>${esc(it.name)}</b></p>`}</div>`;
+  return `<div class="choice b" data-n="${i}">${see}${c.ask ? `<button class="pickb" role="${c.many ? "checkbox" : "radio"}" aria-checked="${on}" data-pick="${esc(it.name)}"><i>${icon("check")}</i><b>${esc(it.name)}</b></button>` : `<p class="pickb">${badge("done")}<b>${esc(it.name)}</b></p>`}</div>`;
 }
+// できたもの。見た目のあるものは絵ごと、ほかは行で並べ、どこを押しても開く
+const given = (items) => { const pics = items.filter((x) => PICTURED.has(x.k)), rest = items.filter((x) => !pics.includes(x)); return pics.map((e) => `<a class="work b pic" href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="${e.k}"><img src="${esc(thumbURL(e))}" alt="" loading="lazy"><span>${badge(e.k)}<span><b>${esc(e.name)}</b></span></span></a>`).join("") + (rest.length ? `<div class="list">${rest.map((e) => row(e, { where: true, title: e.name })).join("")}</div>` : ""); };
 function drawCard(s, c) {
-  s.picked ??= new Set(c.answer?.pick || []);
+  const left = drafts()[c.id]; s.picked ??= new Set(left?.pick || c.answer?.pick || []);
   const key = JSON.stringify([c, s.redo]); if (key === s.shown) return; s.shown = key;
-  const words = $("textarea", s.el)?.value ?? "", done = c.answer && !s.redo, items = c.items || [];
-  const reply = done ? `<div class="set b"><div class="state">${badge("done")}<p>${c.answer.told ? "答えはAIに伝わりました" : "AIはいま待っていません。答えをAIアプリに貼ると伝わります"}</p></div><p class="say">${esc(answerText(c.answer))}</p>
-      ${c.answer.told || !native ? "" : `<button class="btn wide" data-act="carry">${icon("out")}コピーしてAIアプリを開く</button>`}<div class="duo"><button class="btn soft" data-act="copyanswer">${icon("copy")}答えをコピー</button><button class="btn soft" data-act="redo">答え直す</button></div></div>`
-    : c.ask ? `<div class="set b"><textarea rows="3" placeholder="${items.length ? "直してほしい所があれば、ここに書く" : "ここに答えを書く"}" aria-label="ことばで答える" enterkeyhint="enter">${esc(words)}</textarea><button class="btn wide" data-act="send" disabled>${icon("send")}<span>AIに送る</span></button></div>` : `<div class="set b">${toAI("AIアプリを開く")}</div>`;
+  const words = $("textarea", s.el)?.value ?? left?.text ?? ((s.redo && c.answer?.text) || ""), done = c.answer && !s.redo, items = c.items || [], kept = done ? items.filter((x) => c.answer.pick?.includes(x.name)) : items, more = done ? answerText({ ...c.answer, pick: kept.length ? [] : c.answer.pick }) : "";
+  const reply = done ? `<div class="set b"><div class="state">${badge(c.answer.told ? "done" : "out")}<p>${c.answer.told ? "答えはAIに伝わりました" : "AIはいま待っていません。答えをAIアプリに貼ると、続きを頼めます"}</p></div>${more ? `<p class="say">${esc(more)}</p>` : ""}
+      ${c.answer.told || !native ? "" : `<button class="btn wide" data-act="carry">${icon("out")}コピーしてAIアプリを開く</button>`}<div class="duo">${!c.answer.told && native ? "" : `<button class="btn soft" data-act="copyanswer">${icon("copy")}答えをコピー</button>`}<button class="btn soft" data-act="redo">答え直す</button></div></div>`
+    : c.ask ? `<div class="set b"><p class="told" data-told></p><textarea rows="3" placeholder="${items.length ? "直してほしい所(書かなくても送れます)" : "ここに答えを書く"}" aria-label="ことばで答える" enterkeyhint="enter">${esc(words)}</textarea><button class="btn wide" data-act="send" disabled>${icon("send")}<span>AIに送る</span></button><p class="sent" role="alert"></p></div>` : `<div class="set b">${toAI("AIアプリを開く")}</div>`;
   const y = s.el.scrollTop;
-  s.body.innerHTML = `<header class="hero b"><p class="meta">${who(c.agent)} · ${place(c.dir)} · ${ago(c.at)}</p><h1 class="ask">${esc(c.text)}</h1></header><div class="choices">${(done ? items.filter((x) => c.answer.pick?.includes(x.name) || !c.answer.pick?.length) : items).map((it) => choice(done ? { ...c, ask: false } : c, it, items.indexOf(it), s.picked)).join("")}</div>${reply}<div class="fill b"></div>`;
-  s.el.scrollTop = y; $("textarea", s.el)?.addEventListener("input", () => ready(s)); ready(s);
+  s.body.innerHTML = `<header class="hero b"><p class="meta">${who(c.agent)} · ${place(c.dir)} · ${ago(c.at)}</p><h1 class="ask${c.text.length > 60 ? " long" : ""}">${esc(c.text)}</h1></header><div class="choices"${!done && c.ask && !c.many ? ` role="radiogroup" aria-label="案"` : ""}>${c.ask ? kept.map((it) => choice(done ? { ...c, ask: false } : c, it, items.indexOf(it), s.picked)).join("") : given(items)}</div>${reply}<div class="fill b"></div>`;
+  s.el.scrollTop = y; $("textarea", s.el)?.addEventListener("input", () => { ready(s); keep(s); }); ready(s);
 }
 const answerText = (a) => [a.pick?.length && a.pick.join("、"), a.text, a.sent !== undefined && JSON.stringify(a.sent, null, 1)].filter(Boolean).join("\n");
-const ready = (s) => { const b = $('[data-act="send"]', s.el); if (b) b.disabled = !s.picked.size && !$("textarea", s.el).value.trim(); };
+const ready = (s) => { const t = $("[data-told]", s.el), c = desk.ask(ai.key(s)); if (t) t.textContent = s.picked.size ? `選んだ案: ${[...s.picked].join("、")}` : c?.items?.length ? (c.many ? "案をいくつでも選ぶか、ことばで答えてください" : "案を1つ選ぶか、ことばで答えてください") : ""; const b = $('[data-act="send"]', s.el); if (b) b.disabled = s.sending || !s.picked.size && !$("textarea", s.el).value.trim(); };
 
 export const ai = {
   key: (s) => s.key.slice(4),
+  put: draft,
   name(s) { const id = this.key(s); return desk.ask(id)?.text || "AIから"; },
   async load(s) {
     if (!now.now) { now = await api("/api/desk"); store.set("desk", now); }
@@ -77,7 +84,8 @@ export const ai = {
     const id = this.key(s); if (!id) return drawAll(s);
     const c = desk.ask(id);
     if (c) return drawCard(s, c);
-    s.body.innerHTML = `<header class="hero b"><h1>AIから</h1></header><div class="empty b"><h1>もう残っていません</h1><p>質問とできたものは、7日で消えます。</p></div><div class="fill b"></div>`;
+    const mine = drafts()[id], say = mine && [mine.pick.join("、"), mine.text].filter(Boolean).join("\n"); if (s.shown === "none") return; s.shown = "none";
+    s.body.innerHTML = `<header class="hero b"><h1>AIから</h1></header><div class="empty b"><h1>この質問は、もうありません</h1><p>質問とできたものは、7日たつか40件を超えると、古い順に消えます。</p></div>${say ? `<div class="set b"><h2 class="top">書きかけの答え</h2><p class="say">${esc(say)}</p><button class="btn wide" data-copytext="${esc(say)}">${icon("copy")}コピーする</button></div>` : ""}<div class="fill b"></div>`;
   },
   // 案を選ぶ。もう一度押すと外れる
   pick(s, el, name = el.dataset.pick) {
@@ -85,18 +93,25 @@ export const ai = {
     const had = s.picked.has(name); if (!c.many) s.picked.clear();
     had ? s.picked.delete(name) : s.picked.add(name); tick();
     for (const b of $$("[data-pick]", s.el)) b.setAttribute("aria-checked", s.picked.has(b.dataset.pick));
-    ready(s);
+    ready(s); keep(s);
   },
   // 開いて見た案に決めたとき。選んだ状態で、質問の画面へ戻ってくる
   choose(s, path) { const it = desk.ask(this.key(s))?.items.find((x) => x.p === path); if (it && !s.picked.has(it.name)) this.pick(s, null, it.name); const el = $('[data-act="send"]', s.el); s.el.scrollTop = s.el.scrollHeight; if (el) flash(el, "ping"); },
   async send(s) {
-    const id = this.key(s), b = $('[data-act="send"]', s.el), text = $("textarea", s.el).value.trim(); b.disabled = true;
+    if (s.sending) return;
+    const id = this.key(s), c = desk.ask(id), b = $('[data-act="send"]', s.el), box = $("textarea", s.el), note = $(".sent", s.el), text = box.value.trim(), pick = [...s.picked];
+    s.sending = b.disabled = box.readOnly = true; $("span", b).textContent = "送っています"; note.textContent = "";
+    const back = () => { s.sending = b.disabled = box.readOnly = false; };
     try {
-      const { heard } = await post("/api/answer", { id, pick: [...s.picked], text }); tick("firm"); s.redo = false;
-      const c = desk.ask(id); c.answer = { pick: [...s.picked], text, told: heard }; $("textarea", s.el).value = ""; drawCard(s, c);
+      const { heard } = await post("/api/answer", { id, pick, text }); tick("firm"); s.redo = s.sending = false; draft(id);
+      c.answer = { pick, text, told: heard }; if (s.dead) return toast(heard ? "答えはAIに伝わりました" : "答えを送りました。AIはいま待っていません"); $("textarea", s.el)?.remove(); drawCard(s, c);
       if (!reduced()) $(".state", s.el)?.animate([{ scale: 0.9, opacity: 0 }, { scale: 1, opacity: 1 }], spring(380, 0.7));
       s.el.scrollTo({ top: 0, behavior: "smooth" });
-    } catch (e) { b.disabled = false; toast(e.message); }
+    } catch (e) {
+      back(); $("span", b).textContent = "もう一度送る"; tick("firm");
+      if (s.dead) return toast("答えを送れませんでした。質問の画面に残してあります");
+      note.textContent = `送れませんでした。${away(e) ? "PCに接続できません。" : why(e)}書いた答えは、このスマホに残っています。`; note.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
   },
   redo(s) { s.redo = true; drawCard(s, desk.ask(this.key(s))); $("textarea", s.el)?.scrollIntoView({ block: "center", behavior: "smooth" }); },
   answer: (s) => { const c = desk.ask(ai.key(s)); return `「${c.text}」への答え\n${answerText(c.answer)}`; },

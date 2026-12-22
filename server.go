@@ -64,7 +64,7 @@ func fail(w http.ResponseWriter, err error) {
 		http.Error(w, "PC側で読み取りが許可されていません", http.StatusForbidden)
 	default:
 		log.Print(err)
-		http.Error(w, "読み込めませんでした: "+err.Error(), http.StatusInternalServerError)
+		http.Error(w, "PCでこのファイルを読めませんでした。少し待って、もう一度開いてください", http.StatusInternalServerError)
 	}
 }
 

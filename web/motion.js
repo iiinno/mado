@@ -72,9 +72,18 @@ export class Speed {
   get() { const a = this.pts[0], b = this.pts.at(-1); return !a || performance.now() - b[0] > 60 || b[0] === a[0] ? 0 : ((b[1] - a[1]) / (b[0] - a[0])) * 1000; }
 }
 
+// 指が画面にある間と、離した直後の「押した」が済むまでを待つ。その間に並びを変えると、狙ったものと違うものが開く
+let down = false, up = -1e9;
+addEventListener("pointerdown", () => { down = true; }, { capture: true, passive: true });
+for (const n of ["pointerup", "pointercancel"]) addEventListener(n, () => { down = false; up = performance.now(); }, { capture: true, passive: true });
+export async function still() { while (down || performance.now() - up < 60) await new Promise((r) => setTimeout(r, 40)); }
+// 並びが動いた直後に押した分は受けない。動いたと気づいてから指を止めるには、間に合わない
+let shifted = -1e9;
+export const settleTap = (box) => box.addEventListener("click", (e) => { if (performance.now() - shifted < 500 && e.target.closest(".row, .work, .big, .more")) { e.stopPropagation(); e.preventDefault(); } }, true);
+
 // flip は、並びが変わる前後の位置の差を動きでつなぐ。items は [鍵, 要素] を返す関数
 export function flip(items, change, { view = innerHeight } = {}) {
-  if (reduced()) { change(); return new Set(); }
+  if (reduced()) { change(); shifted = performance.now(); return new Set(); }
   const seen = (r) => r.bottom > -80 && r.top < view + 80;
   const before = new Map(items().map(([k, el]) => [k, el.getBoundingClientRect()]).filter(([, r]) => seen(r)));
   change();
@@ -86,6 +95,7 @@ export function flip(items, change, { view = innerHeight } = {}) {
     if (!b) fresh.add(el);
     else if (Math.abs(b.top - r.top) > 1 || Math.abs(b.left - r.left) > 1) moves.push([el, b.left - r.left, b.top - r.top]);
   }
+  if (moves.length) shifted = performance.now();
   for (const [el, x, y] of moves) el.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: "none" }], spring(420, 1));
   let i = 0;
   for (const el of fresh) el.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { ...spring(420, 1), delay: Math.min(i++, 8) * 18, fill: "backwards" });

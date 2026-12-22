@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	errOutside = errors.New("公開範囲の外にあるパスです")
+	errOutside = errors.New("madoで見せる設定になっていない場所です")
 	errSecret  = errors.New("鍵や認証情報の可能性があるため表示しません")
 )
 

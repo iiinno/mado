@@ -7,8 +7,8 @@ let track = null, h = 1;
 
 export const act = (id, ic, name, state = "") => `<button class="act" data-act="${id}">${icon(ic)}<span>${name}</span>${state ? `<em>${state}</em>` : ""}</button>`;
 export const sheetOpen = () => dlg.open;
-export function openSheet(title, html, mark = "") {
-  inner.innerHTML = `<h2>${mark}<span>${esc(title)}</span><button class="ib" data-act="prefs" aria-label="設定">${icon("gear")}</button></h2>${html}`;
+export function openSheet(title, html, mark = "", gear = false) {
+  inner.innerHTML = `<h2>${mark}<span id="sheet-t">${esc(title)}</span>${gear ? `<button class="ib" data-act="prefs" aria-label="設定">${icon("gear")}</button>` : ""}</h2>${html}`;
   if (!dlg.open) dlg.showModal();
   inner.scrollTop = 0; h = panel.offsetHeight;
   track?.stop();

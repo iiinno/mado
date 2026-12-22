@@ -415,7 +415,8 @@ func (d *Desk) count() int64 { d.mu.Lock(); defer d.mu.Unlock(); return d.N }
 
 func readBody(w http.ResponseWriter, r *http.Request, limit int64, v any) bool {
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
-		http.Error(w, "送られた中身を読めません: "+err.Error(), http.StatusBadRequest)
+		log.Print("read body: ", err)
+		http.Error(w, "届いた内容を読めませんでした。もう一度送ってください", http.StatusBadRequest)
 		return false
 	}
 	return true

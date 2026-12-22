@@ -52,21 +52,26 @@ export function bytes(n) {
   for (const u of ["B", "KB", "MB", "GB"]) { if (n < 1000 || u === "GB") return (u === "B" ? n : n.toFixed(n < 10 ? 1 : 0)) + " " + u; n /= 1024; }
 }
 let toastTimer;
+// 出す長さは、読む速さ(1分に500字)に合わせる。現れてから文字を入れると、読み上げにも伝わる
 export function toast(msg) {
-  const t = $("#toast"); t.textContent = msg;
+  const t = $("#toast"); t.textContent = "";
   if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); // 検索やのぞき見の上にも出す
-  t.classList.add("on");
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 1800);
+  t.textContent = msg; t.classList.add("on");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), Math.min(10000, Math.max(3000, 1200 + msg.length * 120)));
 }
 
 export class Fail extends Error { constructor(msg, status) { super(msg); this.status = status; } }
 // PCに何かを頼むときの印。ほかのサイトのページからは付けられない
 export const post = (path, body) => api(path, { method: "POST", headers: { "X-Mado": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export const AWAY = native ? "PCの電源が入っていて、スリープしていないか確かめてください。" : "スマホのTailscaleがオンか、PCがスリープしていないか確かめてください。";
+export const away = (e) => [0, 502, 503, 504].includes(e.status); // PCか、PCのmadoに届いていない
+// 人に見せる文。madoが書いた文だけを出し、部品や中継が出した英語は見せない
+export const why = (e) => (e instanceof Fail ? (e.status === 0 ? "PCに接続できません。" : "") + e.message.replace(/([^。、!?)])$/, "$1。") : /import|fetch/i.test(e.message) ? "PCに接続できません。" + AWAY : "madoの中で誤りが起きました。開き直しても続くときは、不具合です。");
 export async function api(path, how) {
-  let res;
-  try { res = await fetch(path, how); } catch { throw new Fail(native ? "PCに接続できません。PCの電源が入っていて、スリープしていないか確かめてください。" : "PCに接続できません。スマホのTailscaleがオンか、PCがスリープしていないか確かめてください。", 0); }
-  if (!res.ok) throw new Fail((await res.text()).trim(), res.status);
-  return res.json();
+  let res; const stop = new AbortController(), t = setTimeout(() => stop.abort(), 30000); // 眠っているPCは、断りもせず黙ったままになる
+  try { res = await fetch(path, { ...how, signal: stop.signal }); } catch { throw new Fail(AWAY, 0); } finally { clearTimeout(t); }
+  if (!res.ok) { const s = (await res.text().catch(() => "")).trim(); throw new Fail(!s || s[0] === "<" ? "PCのmadoが応答していません。再起動の途中かもしれません。" : s, res.status); }
+  return res.json().catch(() => { throw new Fail("PCのmadoとは違う返事が届きました。", 502); });
 }
 // 読んだものは覚えておく。鍵 → Promise を新しい順に40件まで
 const docs = new Map();

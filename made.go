@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"html"
 	"io"
 	"os"
@@ -25,6 +26,7 @@ type Coded struct {
 	Time  int64    `json:"t"`
 	Count int      `json:"n"`
 	Names []string `json:"names"`
+	files []*Entry
 }
 
 // 道具が作り直すだけの置き場。人に見せるために作ったものではない。
@@ -47,8 +49,8 @@ func inBuilt(dir string) bool {
 	return false
 }
 
-func (s *Snapshot) Made(limit int, days int) (made []Made, code []Coded) {
-	cutoff := time.Now().AddDate(0, 0, -days).UnixMilli()
+// noise は、道具が書いただけのファイルを見分ける。「できたもの」と「最近の変更」の両方から外す。
+func (s *Snapshot) noise(cutoff int64) func(*Entry) bool {
 	skip := make([]bool, len(s.dirs))
 	for i, d := range s.dirs {
 		skip[i] = inBuilt(d)
@@ -65,15 +67,22 @@ func (s *Snapshot) Made(limit int, days int) (made []Made, code []Coded) {
 			wrote[second{s.within[e.dir], e.mtime / 1000}]++
 		}
 	}
-	copied := func(e *Entry) bool {
+	return func(e *Entry) bool {
+		if e.isDir || e.mtime < cutoff || skip[e.dir] || generated(e.name) || machineName.MatchString(e.name) || appIcon.MatchString(e.name) {
+			return true
+		}
 		in, at := s.within[e.dir], e.mtime/1000
 		return max(wrote[second{in, at - 1}], wrote[second{in, at}], wrote[second{in, at + 1}]) >= bulk
 	}
+}
+
+func (s *Snapshot) Made(limit int, days int) (made []Made, code []Coded) {
+	noise := s.noise(time.Now().AddDate(0, 0, -days).UnixMilli())
 	var pages []*Entry
 	proj := map[string]*Coded{}
 	for i := range s.entries {
 		e := &s.entries[i]
-		if e.isDir || e.mtime < cutoff || skip[e.dir] || generated(e.name) || machineName.MatchString(e.name) || appIcon.MatchString(e.name) || copied(e) {
+		if noise(e) {
 			continue
 		}
 		switch kindOf(e.name) {
@@ -90,10 +99,8 @@ func (s *Snapshot) Made(limit int, days int) (made []Made, code []Coded) {
 				proj[in] = c
 			}
 			c.Count++
-			if e.mtime > c.Time {
-				c.Time = e.mtime
-			}
-			c.Names = append(c.Names, e.name)
+			c.Time = max(c.Time, e.mtime)
+			c.files = append(c.files, e)
 		}
 	}
 	slices.SortFunc(pages, func(a, b *Entry) int { return int(max(-1, min(1, b.mtime-a.mtime))) })
@@ -110,8 +117,12 @@ func (s *Snapshot) Made(limit int, days int) (made []Made, code []Coded) {
 		made = append(made, Made{Hit: s.hit(e), In: s.within[e.dir]})
 	}
 	for _, c := range proj {
-		slices.Sort(c.Names)
-		c.Names = c.Names[:min(len(c.Names), 3)]
+		slices.SortFunc(c.files, func(a, b *Entry) int { return cmp.Compare(b.mtime, a.mtime) })
+		for _, e := range c.files { // 新しいものから3つ。同じ名前は1つにまとめる
+			if len(c.Names) < 3 && !slices.Contains(c.Names, e.name) {
+				c.Names = append(c.Names, e.name)
+			}
+		}
 		code = append(code, *c)
 	}
 	slices.SortFunc(code, func(a, b Coded) int { return int(max(-1, min(1, b.Time-a.Time))) })

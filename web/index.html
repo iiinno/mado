@@ -85,7 +85,7 @@
 <button id="chip" hidden></button>
 <button id="b-exit" data-act="full" aria-label="全画面を終える" hidden><svg><use href="#i-unfull"/></svg></button>
 <div id="peek" aria-hidden="true"></div>
-<div id="busy" hidden><svg viewBox="0 0 48 48" aria-label="読み込んでいます"><path/></svg></div>
+<div id="busy" hidden><svg viewBox="0 0 48 48" role="img" aria-label="読み込んでいます"><path/></svg><p role="status"></p></div>
 <nav id="bar" aria-label="操作">
   <div class="pod">
     <button class="ib" id="b-up" aria-label="上のフォルダへ"><svg><use href="#i-prev"/></svg></button>
@@ -113,7 +113,7 @@
   </form>
 </dialog>
 <dialog id="zoom" aria-label="図の拡大"><div class="paper"></div><button class="ib" data-close aria-label="閉じる"><svg><use href="#i-close"/></svg></button></dialog>
-<dialog id="sheet"><div class="scrim"></div><div class="panel"><div class="grip"></div><div class="inner"></div></div></dialog>
+<dialog id="sheet" aria-labelledby="sheet-t"><div class="scrim"></div><div class="panel"><div class="grip"></div><div class="inner"></div></div></dialog>
 <dialog id="hold" aria-label="のぞき見" tabindex="-1"><div class="scrim"></div><div class="frame"></div><div class="under"><div class="hint" data-held aria-live="polite"></div></div></dialog>
 <div id="toast" role="status" popover="manual"></div>
 </body>

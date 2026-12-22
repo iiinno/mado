@@ -642,3 +642,51 @@ func TestHang(t *testing.T) {
 		t.Errorf("元の文字が変わった: %q", text)
 	}
 }
+
+// 空のフォルダでも、一覧は [] で返す。項目ごと省くと、画面とAndroidの「ファイル」が故障と受け取る
+func TestEmptyDir(t *testing.T) {
+	home, _, h := setup(t)
+	if err := os.MkdirAll(filepath.Join(home, "空"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if body := get(h, "/api/doc?p="+url.QueryEscape(filepath.Join(home, "空"))).Body.String(); !strings.Contains(body, `"ls":[]`) {
+		t.Errorf("空のフォルダの一覧がない: %s", body)
+	}
+	write(t, filepath.Join(home, "a.md"), "# a")
+	if body := get(h, "/api/doc?p="+url.QueryEscape(filepath.Join(home, "a.md"))).Body.String(); strings.Contains(body, `"ls"`) {
+		t.Errorf("ファイルに一覧が付いている: %s", body)
+	}
+	shut := filepath.Join(home, "読めない")
+	if err := os.MkdirAll(shut, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(shut, 0)
+	defer os.Chmod(shut, 0o755)
+	if got := get(h, "/api/doc?p="+url.QueryEscape(shut)).Code; got != http.StatusForbidden && os.Getuid() != 0 {
+		t.Errorf("読めないフォルダが空に見える: %d", got)
+	}
+}
+
+// 種類で絞った一覧にも、道具が書いただけのファイルは出さない。変わったコードの名前は、新しい順で重ねない
+func TestRecentSkipsNoise(t *testing.T) {
+	home, srv, _ := setup(t)
+	now := time.Now()
+	for i, p := range []string{"p/a/README.md", "p/a/dist/report.md", "p/a/x/main.go", "p/a/y/main.go", "p/a/z/util.go"} {
+		full := filepath.Join(home, p)
+		write(t, full, "x")
+		at := now.Add(-time.Duration(i) * time.Minute)
+		if err := os.Chtimes(full, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap := srv.index.Since(now.Add(time.Second))
+	for _, e := range snap.Recent(func(k Kind) bool { return k == KMd }, 50, 50) {
+		if strings.Contains(e.Path, "/dist/") {
+			t.Errorf("作り直されるだけのファイルが出ている: %s", e.Path)
+		}
+	}
+	_, code := snap.Made(20, 14)
+	if i := slices.IndexFunc(code, func(c Coded) bool { return c.Path == home+"/p/a" }); i < 0 || !slices.Equal(code[i].Names, []string{"main.go", "util.go"}) {
+		t.Errorf("変わったコードの名前: %+v", code)
+	}
+}

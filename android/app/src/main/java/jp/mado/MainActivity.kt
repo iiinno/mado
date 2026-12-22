@@ -66,6 +66,7 @@ class MainActivity : Activity() {
     private var first = ORIGIN + "/" // 最初に開くURL
     private var loaded = false
     private var drawn = false
+    private var failed = false // 読み込みに失敗した後は、WebViewが自分の英語の画面を出す。次に読み込むまで、覆いで隠しておく
     private var asked = "" // すでに開いたログインページ
     private var insets = 0 to 0
     private val servers = mutableSetOf<String>() // 開いたことのある開発サーバーのURL
@@ -126,9 +127,10 @@ class MainActivity : Activity() {
 
     // ---- つながり方に合わせて画面を出す ----
     private fun moved(road: Road) {
+        if (road !is Road.Looking && road !is Road.Open) root.removeCallbacks(late)
         when (road) {
             is Road.Looking -> waiting()
-            is Road.Open -> if (loaded) { cover.hide(); js("window.mado&&mado.online()") } else { loaded = true; web.loadUrl(first) }
+            is Road.Open -> if (loaded) { cover.hide(); js("window.mado&&mado.online()") } else { loaded = true; failed = false; web.visibility = View.VISIBLE; if (cover.visibility == View.VISIBLE) waiting(); web.loadUrl(first) }
             is Road.Ask -> cover.show(
                 "PCにつなぐ", "スマホのTailscaleはオフです。このアプリの中だけでつなげば、オフのままで使えます。初回だけ、ブラウザでTailscaleにログインします。",
                 "このアプリだけでつなぐ" to { link.join() }, "Tailscaleアプリを開く" to ::openTailscale,
@@ -140,10 +142,18 @@ class MainActivity : Activity() {
                 )
                 if (asked != road.url) { asked = road.url; outside(Uri.parse(road.url)) }
             }
-            is Road.Broken -> cover.show("つながりません", road.why.ifEmpty { "Tailscaleへの接続を始められませんでした。" }, "もう一度つなぐ" to { link.retry() }, "Tailscaleアプリを開く" to ::openTailscale)
+            is Road.Broken -> cover.show("Tailscaleにつなげませんでした", "もう一度つなぐか、Tailscaleアプリの側で接続を確かめてください。" + if (road.why.isEmpty()) "" else "\n\n${road.why}", "もう一度つなぐ" to { link.retry() }, "Tailscaleアプリを開く" to ::openTailscale)
         }
     }
-    private fun waiting() { if (!drawn) cover.show("PCにつないでいます", "") }
+    private fun waiting() {
+        if (drawn) return
+        cover.show("PCにつないでいます", "")
+        root.removeCallbacks(late); root.postDelayed(late, 10_000)
+    }
+    // 長くかかるときは、待つほかにできることを示す
+    private val late = Runnable {
+        if (!drawn) cover.show("PCにつないでいます", "時間がかかっています。PCの電源が入っていて、スリープしていないか確かめてください。", "もう一度つなぐ" to { loaded = false; link.retry() }, "Tailscaleアプリを開く" to ::openTailscale)
+    }
 
     private fun openTailscale() {
         val go = packageManager.getLaunchIntentForPackage("com.tailscale.ipn") ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.tailscale.ipn"))
@@ -155,7 +165,7 @@ class MainActivity : Activity() {
         val items = buildList<Pair<String, () -> Unit>> {
             if (!own && !link.signedIn) add("このアプリだけでもつながるようにする" to { link.join() })
             if (own) add("アプリの中のTailscaleからログアウト" to {
-                AlertDialog.Builder(this@MainActivity).setMessage("このアプリをtailnetから外します。次に使うときは、もう一度ログインが要ります。")
+                AlertDialog.Builder(this@MainActivity).setMessage("アプリの中のTailscaleからログアウトします。次に使うときは、もう一度ログインします。")
                     .setPositiveButton("ログアウト") { _, _ -> link.signOut() }.setNegativeButton("やめる", null).show()
             })
             if (Build.VERSION.SDK_INT >= 31) add("madoのリンクをこのアプリで開く設定" to ::linkSettings)
@@ -273,13 +283,13 @@ class MainActivity : Activity() {
         }
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) { if (view === web) told = null }
         override fun onPageCommitVisible(view: WebView, url: String) {
-            if (view !== web) return
+            if (view !== web || failed) return
             drawn = true
             cover.hide(); root.invalidate()
         }
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (view === web && request.isForMainFrame) {
-                loaded = false
+                loaded = false; drawn = false; failed = true; web.visibility = View.INVISIBLE; root.removeCallbacks(late)
                 cover.show("PCに接続できません", "PCの電源が入っていて、スリープしていないか確かめてください。", "もう一度つなぐ" to { loaded = false; link.retry() }, "Tailscaleアプリを開く" to ::openTailscale)
             }
         }

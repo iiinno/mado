@@ -49,6 +49,7 @@
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="利用者のPCで動くAIの、終了と質問の知らせを受け取る" />
         </service>
         <service android:name=".Check" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name=".Send" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".Reply" android:exported="false" />
         <receiver android:name=".Boot" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>

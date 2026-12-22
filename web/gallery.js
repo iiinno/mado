@@ -25,7 +25,7 @@ export function mount(s, d, thumb) {
     const b = { fig, box, w: 0, h: 0, exact: false };
     const lo = new Image(); lo.className = "lo"; lo.alt = ""; lo.draggable = false; box.append(lo);
     lo.onload = () => { if (!b.exact) size(b, lo.naturalWidth, lo.naturalHeight, false); };
-    lo.onerror = () => lo.remove();
+    lo.onerror = () => { lo.remove(); if (b.bad) b.bad(); };
     if (from?.naturalWidth) size(b, from.naturalWidth, from.naturalHeight, false);
     lo.src = from?.currentSrc || thumbURL({ p: e.p, t: parseInt(e.v || "0", 36) || 0 });
     boxes.set(e.p, b);
@@ -39,7 +39,11 @@ export function mount(s, d, thumb) {
       size(b, hi.naturalWidth || W, hi.naturalHeight || W, true);
       b.box.append(hi);
       if (!reduced() && b.box.firstChild !== hi) hi.animate([{ opacity: 0 }, { opacity: 1 }], 120);
-    }, () => { if (!$(".lo", b.box)) b.fig.innerHTML = `<p class="note">この画像は読み込めません</p>`; }).finally(() => clearInterval(early)));
+    }, () => {
+      // 小さな絵と本物のどちらが先に失敗しても、白いままにしない
+      b.bad = async () => { b.bad = null; const up = await fetch(rawURL(e.p), { method: "HEAD" }).then((r) => r.ok, () => false); b.fig.innerHTML = `<p class="note" role="alert">${up ? "この画像は壊れているか、対応していない形式です。メニューの「保存」から、別のアプリで開けます。" : "PCに接続できないため、画像を読み込めません。"}</p>`; };
+      const lo = $(".lo", b.box); if (!lo || (lo.complete && !lo.naturalWidth)) b.bad();
+    }).finally(() => clearInterval(early)));
   }
   // 小さな絵は短い辺が360pxで止まる。それより小さければ元の画像も小さいので、引き伸ばさない
   function size(b, w, h, exact) {
@@ -93,6 +97,7 @@ export function mount(s, d, thumb) {
   let hole = null; // 一覧側の元の絵。大きく見せている間は隠す
   const lift = (tile) => { if (hole) hole.style.visibility = ""; hole = (tile && $("img", tile)) || null; if (hole) hole.style.visibility = "hidden"; };
   s.photo = {
+    near: (d) => list[at + d]?.p, step,
     // 下のバーを横に払ったとき
     hold() { lane.set(lane.value); },
     slide(dx) { let x = at - dx / (W * 0.7); const last = list.length - 1; if (x < 0) x *= 0.3; if (x > last) x = last + (x - last) * 0.3; lane.set(x); },

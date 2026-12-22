@@ -18,6 +18,7 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import android.system.ErrnoException
 import android.system.OsConstants
+import android.util.Log
 import android.webkit.MimeTypeMap
 import org.json.JSONArray
 import org.json.JSONObject
@@ -97,7 +98,7 @@ class Files : DocumentsProvider() {
 
     private fun list(projection: Array<String>?, work: () -> List<Doc>): Cursor {
         val out = table(projection)
-        try { Pc.use(app, 30_000) { work() }.forEach { out.add(it) } } catch (e: Exception) { out.extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "PCに接続できません。${e.message.orEmpty()}") } }
+        try { Pc.use(app, 30_000) { work() }.forEach { out.add(it) } } catch (e: Exception) { Log.w("mado", "一覧を読めません", e); out.extras = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "PCに接続できません。PCの電源が入っていて、スリープしていないか確かめてください。") } }
         return out
     }
 
@@ -138,8 +139,8 @@ class Files : DocumentsProvider() {
 
     private companion object {
         const val TOP = "/"
-        // 選ぶ画面の「最近」は、端末の外にあるものを並べない。その代わりに、最近のものを集めたフォルダを出す
-        val RECENT = Doc("recent", "最近のもの", true, 0, 0, "dir")
+        // 選ぶ画面の「最近」は、端末の外にあるものを並べない。その代わりに、新しいファイルを集めたフォルダを出す
+        val RECENT = Doc("recent", "新しいファイル", true, 0, 0, "dir")
         val MADE_UP = mapOf(TOP to Doc(TOP, "mado", true, 0, 0, "dir"), RECENT.path to RECENT)
     }
 }

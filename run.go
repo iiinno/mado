@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -137,13 +138,15 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
 		if in.Stop {
 			if out, err := systemctl("stop", unit); err != nil {
-				http.Error(w, "止められませんでした: "+out, http.StatusInternalServerError)
+				log.Print("run: ", out)
+				http.Error(w, "止められませんでした。少し待って、もう一度試してください", http.StatusInternalServerError)
 				return
 			}
 			s.servers.refresh()
 		} else if !running(unit) {
 			if err := start(n.real, in.Name, unit); err != nil {
-				http.Error(w, "動かせませんでした: "+err.Error(), http.StatusInternalServerError)
+				log.Print("run: ", err)
+				http.Error(w, "動かせませんでした。PCで同じ命令を試すと、理由が分かります", http.StatusInternalServerError)
 				return
 			}
 			s.servers.refresh()

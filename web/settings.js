@@ -15,7 +15,7 @@ function app() {
   if (!native) return latest && /Android/.test(navigator.userAgent) ? `<a class="opt" href="/mado.apk" download>${icon("save")}${text("アプリを入れる", "Tailscaleがオフのときも、そのまま開けるようになります。")}<em class="go">入れる</em></a>` : "";
   if (!p) return "";
   const state = p.own === undefined ? "" : p.own ? "アプリの中のTailscaleで接続中" : "スマホのTailscaleで接続中";
-  return `<button class="opt" data-act="settings">${icon("html")}${text("PCとのつなぎ方", state)}</button>
+  return `<button class="opt" data-act="settings">${icon("wide")}${text("PCとのつなぎ方", state)}</button>
     <button class="opt" data-act="links">${icon("link")}${text("リンクをこのアプリで開く", p.links ? "" : "次の画面で「リンクを追加」を押し、PCの名前にチェックを入れます。")}<em>${p.links ? "設定済み" : "未設定"}</em></button>` +
     (latest > p.v ? `<a class="opt" href="/mado.apk" download>${icon("save")}${text("新しいバージョンがあります", `1.0.${p.v} から 1.0.${latest} へ。設定は残ります。`)}<em class="go">更新する</em></a>` : `<div class="opt">${icon("info")}${text("バージョン", p.v ? "1.0." + p.v : "")}<em>最新です</em></div>`);
 }
@@ -42,7 +42,7 @@ export const settings = {
       sec("ファイルの表示", `<div class="opt col">${icon("sort")}${text("フォルダの並び順")}<div class="seg" role="group" aria-label="フォルダの並び順">${[["name", "名前順"], ["new", "新しい順"]].map(([v, n]) => `<button data-set="sort" data-v="${v}" aria-pressed="${pref.sort === v}">${n}</button>`).join("")}</div></div>` +
         flip("dots", "eye", "隠しファイルを表示", "名前が . で始まるファイルとフォルダ", pref.dots) + flip("fold", "wrap", "コードの長い行を折り返す", "続きは字下げの位置にそろえます。", pref.fold) + flip("cards", "cards", "幅の広い表をカードで表示", "Markdownの表を、1行ずつ縦に並べます。", !!pref.cards)) +
       sec("AIからの知らせ", news()) +
-      sec("アプリと接続", app() + `<div class="opt">${icon("open")}${text("接続先", esc(location.host))}</div>`) +
+      sec("アプリと接続", app() + `<div class="opt">${icon("server")}${text("接続先", esc(location.host))}</div>`) +
       sec("このスマホに残した記録", `<button class="opt" data-set="forget">${icon("trash")}${text("閲覧の記録を消す", "最近開いたファイルと、読みかけの位置。PCのファイルは消えません。")}</button>`) + `<div class="fill b"></div>`;
   },
   press(s, el) {

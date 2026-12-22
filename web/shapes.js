@@ -25,13 +25,14 @@ document.body.insertAdjacentHTML("beforeend", `<svg width="0" height="0" hidden 
 
 const SHAPE = { dir: "square", md: "cookie", html: "sunny", code: "clover", table: "square", pdf: "penta", image: "gem", video: "gem", audio: "circle", text: "circle", pin: "sunny", server: "sunny", done: "circle", ask: "cookie", show: "gem", start: "sunny", stop: "square", warn: "penta" };
 // badge は、種類ごとの形と色を持つ印
-export const badge = (k) => `<svg class="ic k-${k}" viewBox="0 0 40 40" aria-hidden="true"><use class="sh" href="#s-${SHAPE[k] || "circle"}"/><use href="#i-${k}" x="10" y="10" width="20" height="20"/></svg>`;
+export const badge = (k, ic = k) => `<svg class="ic k-${k}" viewBox="0 0 40 40" aria-hidden="true"><use class="sh" href="#s-${SHAPE[k] || "circle"}"/><use href="#i-${ic}" x="10" y="10" width="20" height="20"/></svg>`;
 
 // 待っている間の印。形が次々に変わりながら回る
 const ORDER = ["cookie", "penta", "clover", "sunny", "square", "circle"];
 let anims = [];
-export function busy(on) {
+export function busy(on, text = "") {
   const el = document.getElementById("busy"), p = el.querySelector("path");
+  el.querySelector("p").textContent = text; if (!el.hidden === !!on) return;
   el.hidden = !on;
   for (const a of anims) a.cancel(); anims = [];
   p.setAttribute("d", path("cookie", 38, 24));
