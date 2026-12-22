@@ -34,9 +34,11 @@ echo '<!doctype html><title>x</title><body style="background:#c00"><h1>hi</h1>' 
 echo '{"scripts":{"dev":"node s.js"}}' > "$app/package.json"
 echo 'require("http").createServer((q,r)=>{r.setHeader("content-type","text/html");r.end("<title>demo</title>")}).listen(5173,"127.0.0.1")' > "$app/s.js"
 
-(cd dist/release && python3 -m http.server 4999 --bind 127.0.0.1 >/dev/null 2>&1) & web=$!
-trap 'kill $web 2>/dev/null || true' EXIT
-sleep 2; export MADO_FROM=http://127.0.0.1:4999
+if [ -d dist/release ]; then # なければ、公開した最新の版を入れる
+  (cd dist/release && python3 -m http.server 4999 --bind 127.0.0.1 >/dev/null 2>&1) & web=$!
+  trap 'kill $web 2>/dev/null || true' EXIT
+  sleep 2; export MADO_FROM=http://127.0.0.1:4999
+fi
 install || die "導入"
 "$mado" version; ok "導入"
 
