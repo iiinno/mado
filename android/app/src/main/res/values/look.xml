@@ -8,7 +8,7 @@
     <color name="on_action">#FFFFFF</color>
     <color name="soft">#CAE7F1</color>
     <color name="on_soft">#011F26</color>
-    <color name="brand">#0B6370</color>
+    <color name="brand">#006876</color>
     <bool name="light">true</bool>
     <style name="App" parent="android:Theme.DeviceDefault.DayNight">
         <item name="android:windowNoTitle">true</item>
