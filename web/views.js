@@ -1,5 +1,6 @@
 import { $, $$, asset, esc, base, dirname, urlOf, rawURL, thumbURL, icon, byName, store, ago, bytes, toast, api, getDoc } from "./util.js";
 import { flip, spring, reduced } from "./motion.js";
+import { badge } from "./shapes.js";
 
 export const HOME = document.body.dataset.home;
 let NAMES = store.get("home", {}).names || {};
@@ -14,7 +15,7 @@ export const applyPref = () => document.documentElement.style.setProperty("--zoo
 export function row(e, { where = false, terms = [] } = {}) {
   const n = base(e.p), at = terms.map((t) => [n.toLowerCase().indexOf(t), t.length]).find(([i]) => i >= 0);
   const name = at ? esc(n.slice(0, at[0])) + "<mark>" + esc(n.slice(at[0], at[0] + at[1])) + "</mark>" + esc(n.slice(at[0] + at[1])) : esc(n);
-  const pic = e.k === "image" ? `<img class="th" src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async">` : `<span class="ic k-${e.k}">${icon(e.k)}</span>`;
+  const pic = e.k === "image" ? `<img class="th" src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async">` : badge(e.k);
   const sub = where ? `${ago(e.t)} · ${esc(short(dirname(e.p)))}` : e.k === "dir" ? ago(e.t) : `${ago(e.t)} · ${bytes(e.s)}`;
   return `<a class="row b${n[0] === "." ? " dot" : ""}" href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="${e.k}">${pic}<span><b>${name}</b><small>${sub}</small></span></a>`;
 }
@@ -23,10 +24,12 @@ export function crumbs(p) {
   let at = root;
   const links = root ? [`<a href="${esc(urlOf(root))}" data-p="${esc(root)}">ホーム</a>`] : [];
   for (const part of p.slice(root.length).split("/").filter(Boolean)) { at += "/" + part; links.push(`<a href="${esc(urlOf(at))}" data-p="${esc(at)}">${esc(part)}</a>`); }
-  return `<nav class="crumbs b" aria-label="現在の場所">${links.join("")}</nav>`;
+  return `<nav class="crumbs" aria-label="現在の場所">${links.join("")}</nav>`;
 }
-const meta = (text) => `<p class="meta b">${text}</p>`;
-const head = (d) => crumbs(d.p) + meta(`${ago(d.t)} · ${bytes(d.s)}${d.lines ? ` · ${d.lines.toLocaleString()}行` : ""}`) + (d.note ? `<p class="note">${esc(d.note)}</p>` : "");
+// 画面の先頭。名前を大きく出し、フォルダの道筋はその下の押しやすい高さに置く。title が空なら、文書自身の見出しに譲る
+export const hero = (p, meta = "&nbsp;", title = placeName(p) || base(p)) => `<header class="hero b">${title ? `<h1>${esc(title)}</h1>` : ""}<p class="meta">${meta}</p>${crumbs(p)}</header>`;
+const facts = (d, more = "") => `${ago(d.t)} · ${bytes(d.s)}${d.lines ? ` · ${d.lines.toLocaleString()}行` : ""}${more}`;
+const head = (d) => hero(d.p, facts(d)) + (d.note ? `<p class="note">${esc(d.note)}</p>` : "");
 const FILL = `<div class="fill b"></div>`;
 const chunk = (list, n) => Array.from({ length: Math.ceil(list.length / n) }, (_, i) => list.slice(i * n, i * n + n));
 const lines = (cls, list, n) => chunk(list, n).map((l) => `<div class="${cls} b" style="--n:${n}">${l.join("")}</div>`).join("");
@@ -41,25 +44,32 @@ export const home = {
   sketch(s) { const d = store.get("home"); if (d && !group) this.draw(s, d); },
   draw(s, d) {
     NAMES = d.names;
-    const place = (p, k) => `<a href="${esc(urlOf(p))}" data-p="${esc(p)}" data-k="${k}">${icon(k)}<span>${esc(NAMES[p] || base(p))}</span></a>`;
+    const more = (e) => (e.more ? `<a class="more b" data-key="more:${esc(dirname(e.p))}" href="${esc(urlOf(dirname(e.p)))}" data-p="${esc(dirname(e.p))}" data-k="dir">同じフォルダにほか${e.more}件</a>` : "");
+    const place = (p, k) => `<a href="${esc(urlOf(p))}" data-p="${esc(p)}" data-k="${k}">${badge(k)}<span>${esc(NAMES[p] || base(p))}</span></a>`;
     const pins = store.get("pins", []).map((p) => (p.endsWith("/") ? place(p.slice(0, -1), "dir") : place(p, "pin")));
-    const list = d.recent.map((e) => row(e, { where: true }) + (e.more ? `<a class="more b" data-key="more:${esc(dirname(e.p))}" href="${esc(urlOf(dirname(e.p)))}" data-p="${esc(dirname(e.p))}" data-k="dir">同じフォルダにほか${e.more}件</a>` : "")).join("") ||
+    const [first, ...rest] = d.recent;
+    const big = first ? `<a class="big b" data-key="${esc(first.p)}" href="${esc(urlOf(first.p))}" data-p="${esc(first.p)}" data-k="${first.k}"><span><em>${ago(first.t)}</em><b>${esc(base(first.p))}</b><small>${esc(short(dirname(first.p)))}</small></span>${first.k === "image" ? `<img class="th" src="${esc(thumbURL(first))}" alt="" decoding="async">` : badge(first.k)}</a>` + more(first) : "";
+    const list = first ? rest.map((e) => row(e, { where: true }) + more(e)).join("") :
       `<div class="empty b" data-key="empty"><h1>該当するファイルはありません</h1><p>この60日間に変わったファイルを表示します。</p></div>`;
-    const top = lines("places", [...d.places.map((e) => place(e.p, "dir")), ...pins], innerWidth >= 700 ? 3 : 2);
+    const top = lines("places", [...d.places.map((e) => place(e.p, "dir")), ...pins], innerWidth >= 700 ? 6 : 3);
     const text = JSON.stringify([d.recent.map((e) => [e.p, e.t, e.more]), top]);
     if (text === s.shown) { // 中身は同じ。「3分前」などの文字だけを進める
-      for (const e of d.recent) { const m = $(`.row[data-p="${CSS.escape(e.p)}"] small`, s.el); if (m) m.textContent = `${ago(e.t)} · ${short(dirname(e.p))}`; }
+      const em = $(".big em", s.el); if (em) em.textContent = ago(first.t);
+      for (const e of rest) { const m = $(`.row[data-p="${CSS.escape(e.p)}"] small`, s.el); if (m) m.textContent = `${ago(e.t)} · ${short(dirname(e.p))}`; }
       return;
     }
     const known = s.shown; s.shown = text;
     if (!known) {
-      s.body.innerHTML = `<div class="b pad"></div><div class="tops">${top}</div><h1 class="head b">最近の変更</h1>
-        <div class="chips b" role="group" aria-label="種類"><span class="glider"></span>${GROUPS.map(([k, n]) => `<button data-g="${k}" aria-pressed="${k === group}">${n}</button>`).join("")}</div>
+      s.body.innerHTML = `<header class="hero b"><h1>最近の変更</h1></header>
+        <div class="seg b" role="group" aria-label="種類">${GROUPS.map(([k, n]) => `<button data-g="${k}" aria-pressed="${k === group}">${n}</button>`).join("")}</div>
+        <div class="lead">${big}</div><div class="gap b"></div><div class="tops">${top}</div><div class="gap b"></div>
         <div class="list">${list}</div>${FILL}`;
-      glide(s, false);
       return;
     }
     $(".tops", s.el).innerHTML = top;
+    const lead = $(".lead", s.el), was = lead.firstChild?.dataset.p;
+    lead.innerHTML = big;
+    if (first && first.p !== was && !reduced()) lead.firstChild.animate([{ scale: 0.94, opacity: 0 }, { scale: 1, opacity: 1 }], spring(380, 0.8));
     const fresh = flip(keyed(s), () => { $(".list", s.el).innerHTML = list; });
     if (!s.switched) for (const el of fresh) if (el.dataset.k) flash(el);
     s.switched = false;
@@ -81,20 +91,10 @@ export const home = {
     if (g === group) return;
     group = g; s.switched = true;
     for (const x of $$("[data-g]", s.el)) x.setAttribute("aria-pressed", x.dataset.g === g);
-    glide(s, true);
+    $('.seg [aria-pressed="true"]', s.el).scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
     this.load(s, "").then(() => this.load(s)).catch((e) => toast(e.message));
   },
 };
-// 選んだ種類の下地が、前の位置から次の位置へ滑る
-function glide(s, move) {
-  const on = $('.chips [aria-pressed="true"]', s.el), g = $(".glider", s.el), was = g.getBoundingClientRect();
-  g.style.cssText = `left:${on.offsetLeft}px;width:${on.offsetWidth}px`;
-  if (!move) return;
-  const now = g.getBoundingClientRect();
-  if (!reduced()) g.animate([{ transform: `translateX(${was.left - now.left}px) scaleX(${was.width / now.width})` }, { transform: "none" }], spring(420, 0.9));
-  on.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "smooth" });
-}
-
 export function flash(el, cls = "flash") {
   el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
   el.addEventListener("animationend", (e) => e.target === el && el.classList.remove(cls), { once: true });
@@ -109,19 +109,21 @@ export const views = {
     s.grid = pref.grid[d.p] ?? (pics.length >= 4 && pics.length > rest.filter((e) => e.k !== "dir").length);
     s.files = files;
     const unseen = d.ls.length - files.length;
-    const list = (s.grid ? rest : files).map((e) => row(e)).join("");
+    const shown = s.grid ? rest : files, two = pref.sort !== "new" && shown.some((e) => e.k === "dir") && shown.some((e) => e.k !== "dir");
+    const pack = (l) => (l.length ? `<div class="list">${l.map((e) => row(e)).join("")}</div>` : "");
+    const list = two ? pack(shown.filter((e) => e.k === "dir")) + `<div class="gap b"></div>` + pack(shown.filter((e) => e.k !== "dir")) : pack(shown);
     const tiles = s.grid ? lines("tiles", pics.map((e) => `<a href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="image" aria-label="${esc(base(e.p))}"><img class="th" src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async"></a>`), Math.max(3, Math.floor(innerWidth / 124))) : "";
     const put = () => {
-      s.body.innerHTML = crumbs(d.p) + meta(`${files.length}件${unseen ? ` · 隠しファイル${unseen}件` : ""}${d.hidden ? ` · 保護のため非表示${d.hidden}件` : ""}`) +
-        `<div class="list">${list}</div>${tiles}${files.length ? "" : `<div class="empty b"><h1>表示できるファイルはありません</h1></div>`}${FILL}`;
+      s.body.innerHTML = hero(d.p, `${files.length}件${unseen ? ` · 隠しファイル${unseen}件` : ""}${d.hidden ? ` · 保護のため非表示${d.hidden}件` : ""}`) +
+        list + (list && tiles ? `<div class="gap b"></div>` : "") + `${tiles}${files.length ? "" : `<div class="empty b"><h1>表示できるファイルはありません</h1></div>`}${FILL}`;
       endCrumbs(s);
     };
     if (!s.drawn) { put(); s.drawn = true; } else { const y = s.el.scrollTop, fresh = flip(keyed(s), () => { put(); s.el.scrollTop = y; }); if (s.updated) for (const el of fresh) flash(el); }
   },
   async md(s, d) {
     if (s.drawn) return patch(s, d);
-    s.body.innerHTML = head(d) + `<article class="md"></article>`; endCrumbs(s);
-    const nodes = parse(d.html);
+    const nodes = parse(d.html), own = nodes.find((n) => !n.matches(".front"))?.matches("h1");
+    s.body.innerHTML = hero(d.p, facts(d, readTime(nodes)), own ? "" : undefined) + `<article class="md"></article>`; endCrumbs(s);
     $(".md", s.el).replaceChildren(...nodes); s.drawn = true;
     enrich(nodes);
   },
@@ -146,7 +148,7 @@ export const views = {
   audio(s, d) { player(s, d, `<audio controls preload="metadata" src="${esc(rawURL(d.p, d.v))}"></audio>`); },
   async pdf(s, d) { const m = await import(asset("pdfview.js")); if (!s.dead) await m.mount(s, d); },
   other(s, d) {
-    s.body.innerHTML = crumbs(d.p) + `<div class="empty"><h1>この形式は表示できません</h1><p>大きさは${bytes(d.s)}です。端末に保存すれば、対応するアプリで開けます。</p><a class="btn" href="${esc(rawURL(d.p))}?save" download>端末に保存</a></div>`; endCrumbs(s);
+    s.body.innerHTML = hero(d.p, facts(d)) + `<div class="empty"><h1>この形式は表示できません</h1><p>大きさは${bytes(d.s)}です。端末に保存すれば、対応するアプリで開けます。</p><a class="btn" href="${esc(rawURL(d.p))}?save" download>端末に保存</a></div>`; endCrumbs(s);
   },
 };
 views.text = views.code;
@@ -159,6 +161,12 @@ function player(s, d, html) {
   m.addEventListener("error", () => { if (s.dead) return; $(".player .meta", s.el).innerHTML = `このスマホのブラウザは、このファイルの圧縮形式を再生できません。<br><a href="${esc(rawURL(d.p))}?save" download>端末に保存して別のアプリで開く</a>`; }, { once: true });
   s.onPause = () => m.pause();
   s.off.push(() => { m.pause(); m.removeAttribute("src"); m.load(); });
+}
+
+// 日本語は1分に500字、それ以外は1分に220語として、読む時間の目安を出す
+function readTime(nodes) {
+  const t = nodes.map((n) => n.textContent).join(" "), ja = (t.match(/[\u3040-\u30ff\u3400-\u9fff]/g) || []).length, en = (t.match(/[A-Za-z0-9]+/g) || []).length;
+  return ` · 約${Math.max(1, Math.round(ja / 500 + en / 220))}分`;
 }
 
 // ---- Markdown。更新されたら、変わった段落だけを差し替えて光らせる ----
@@ -182,7 +190,7 @@ function patch(s, d) {
   const kept = new Set(nodes), eye = old.find((n) => kept.has(n) && n.getBoundingClientRect().bottom > 0), y = eye?.getBoundingClientRect().top;
   art.replaceChildren(...nodes);
   if (eye) s.el.scrollTop += eye.getBoundingClientRect().top - y;
-  $(".meta", s.el).textContent = `${ago(d.t)} · ${bytes(d.s)}`;
+  $(".meta", s.el).textContent = facts(d, readTime(nodes));
   enrich(fresh); mark(s, fresh);
 }
 // mark は、変わった所を光らせる。画面の外なら、そこへ移るボタンを出す
@@ -194,12 +202,50 @@ function mark(s, els) {
   else s.offer("変わった所へ", () => { els[0].scrollIntoView({ block: "center", behavior: "smooth" }); flash(els[0]); }, 6000);
 }
 
+// CSSの色の名前を、計算済みの #rrggbb にする。図の部品は色の計算式を読めない
+export function colorOf(name) {
+  const cv = document.createElement("canvas"), g = cv.getContext("2d", { willReadFrequently: true }), el = document.body.appendChild(document.createElement("i"));
+  cv.width = cv.height = 1; el.style.color = `var(--${name})`; g.fillStyle = getComputedStyle(el).color; el.remove(); g.fillRect(0, 0, 1, 1);
+  return "#" + [...g.getImageData(0, 0, 1, 1).data].slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+// dress は、文書の部品に操作と印を付ける
+const LANG = { js: "JavaScript", ts: "TypeScript", tsx: "TSX", jsx: "JSX", py: "Python", go: "Go", rs: "Rust", rust: "Rust", sh: "シェル", bash: "シェル", shell: "シェル", console: "シェル", zsh: "シェル", yml: "YAML", yaml: "YAML", json: "JSON", html: "HTML", css: "CSS", sql: "SQL", md: "Markdown", toml: "TOML", diff: "差分", text: "テキスト", txt: "テキスト", kt: "Kotlin", kotlin: "Kotlin" };
+const MARKS = { note: "info", info: "info", tip: "tip", important: "info", warning: "warn", caution: "warn" }, FORM = { tip: "sunny", important: "cookie", warning: "penta", caution: "gem" };
+const press = (name, ic, label, on) => `<button class="ib" data-${name}${on == null ? "" : ` aria-pressed="${on}"`} aria-label="${label}">${icon(ic)}</button>`;
+function dress(roots) {
+  for (const el of pick(roots, ".code")) {
+    const lang = el.dataset.lang || "", n = $("code", el).textContent.trimEnd().split("\n").length;
+    el.insertAdjacentHTML("afterbegin", `<div class="tools"><span>${esc(LANG[lang] || lang || "コード")}</span>${press("wrap", "wrap", "折り返し", pref.wrap)}${press("copy", "copy", "コードをコピー")}</div>`);
+    $("pre", el).classList.toggle("wrap", pref.wrap);
+    if (n > 28) { el.classList.add("long"); el.insertAdjacentHTML("beforeend", `<button class="all" data-all>すべて表示(${n}行)</button>`); }
+  }
+  const tables = pick(roots, ".tbl").map((el) => [el, $(".sc", el)]).filter(([, sc]) => sc.scrollWidth > sc.clientWidth + 2);
+  for (const [el, sc] of tables) {
+    const names = $$("thead th", el).map((h) => h.textContent), rows = $$("tbody tr", el);
+    for (const tr of rows) [...tr.children].forEach((td, i) => (td.dataset.h = names[i] || ""));
+    el.classList.add("wide"); el.classList.toggle("cards", !!pref.cards);
+    el.insertAdjacentHTML("afterbegin", `<div class="tools"><span>${rows.length}行</span>${press("cards", "cards", "1行ずつの札で見る", !!pref.cards)}</div>`);
+    sc.addEventListener("scroll", () => el.classList.toggle("moved", sc.scrollLeft > 4), { passive: true });
+  }
+  for (const el of pick(roots, ".alert")) {
+    const k = [...el.classList].find((c) => MARKS[c]) || "note";
+    el.insertAdjacentHTML("afterbegin", `<svg class="ic" viewBox="0 0 40 40" aria-hidden="true"><use class="sh" href="#s-${FORM[k] || "circle"}"/><use href="#i-${MARKS[k]}" x="9" y="9" width="22" height="22"/></svg>`);
+  }
+  for (const a of pick(roots, "a[data-p]:not(.pic)")) if (!$("img", a)) a.insertAdjacentHTML("afterbegin", icon(a.dataset.k || "other"));
+  for (const a of pick(roots, "a[target]")) if (!$("img", a)) a.insertAdjacentHTML("beforeend", icon("out"));
+  for (const ul of pick(roots, "ul, ol")) {
+    const boxes = [...ul.children].map((li) => $(":scope > input, :scope > p > input", li)).filter(Boolean), done = boxes.filter((b) => b.checked).length;
+    if (boxes.length > 2) ul.insertAdjacentHTML("afterbegin", `<li class="prog" style="--v:${done / boxes.length}"><i></i>${done} / ${boxes.length}</li>`);
+  }
+}
+
 const loaded = {};
 const script = (p) => (loaded[p] ??= new Promise((ok, ng) => { const s = document.createElement("script"); s.src = asset(p); s.onload = ok; s.onerror = ng; document.head.append(s); }));
 const pick = (roots, sel) => roots.flatMap((r) => [...(r.matches(sel) ? [r] : []), ...$$(sel, r)]);
 // 数式と図の部品は、使っている文書でだけ読み込む
 async function enrich(roots) {
-  for (const pre of pick(roots, "pre.code")) pre.insertAdjacentHTML("afterbegin", `<button class="cp" data-copy aria-label="コードをコピー">${icon("copy")}</button>`);
+  dress(roots);
   const math = pick(roots, ".math"), charts = pick(roots, ".chart");
   if (math.length) {
     if (!loaded.css) { loaded.css = true; document.head.insertAdjacentHTML("beforeend", `<link rel="stylesheet" href="${asset("vendor/katex/katex.min.css")}">`); }
@@ -209,7 +255,7 @@ async function enrich(roots) {
   if (!charts.length) return;
   await script("vendor/mermaid/mermaid.min.js");
   // 図の色も画面の配色に合わせる
-  const css = getComputedStyle(document.documentElement), c = (n) => css.getPropertyValue("--" + n).trim(), dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const c = colorOf, dark = matchMedia("(prefers-color-scheme: dark)").matches;
   mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "base", fontFamily: "inherit", themeVariables: {
     darkMode: dark, background: c("page"), primaryColor: c("action-soft"), primaryTextColor: c("text"), primaryBorderColor: c("action"), secondaryColor: c("surface"), tertiaryColor: c("surface"),
     lineColor: c("text-2"), textColor: c("text"), noteBkgColor: c("surface"), noteTextColor: c("text"), noteBorderColor: c("line"), edgeLabelBackground: c("page"),
@@ -217,8 +263,12 @@ async function enrich(roots) {
   for (const el of charts) {
     const src = el.textContent;
     try { el.innerHTML = (await mermaid.render("mm" + (loaded.n = (loaded.n || 0) + 1), src)).svg; } catch { el.classList.remove("chart"); el.textContent = src; el.insertAdjacentHTML("beforebegin", `<p class="note">図の書き方に誤りがあるため、元の文字を表示しています。</p>`); continue; }
-    const svg = $("svg", el), w = svg?.viewBox.baseVal.width; // 横長の図は、文字が読める大きさのまま横に動かして見る
-    if (w) svg.style.width = Math.max(Math.min(w, el.clientWidth), w * 0.8) + "px";
+    const svg = $("svg", el);
+    if (svg) {
+      // 横に長い図は、文字が読める大きさで止めて横に動かす
+      const w = svg.viewBox.baseVal.width; Object.assign(svg.style, { maxWidth: w * 1.2 + "px", minWidth: w * 0.7 + "px" });
+      el.innerHTML = `<div class="tools"><span>図</span><button class="ib" data-grow aria-label="図を拡大">${icon("open")}</button></div><div class="sc" data-grow></div>`; el.lastChild.append(svg);
+    }
     el.dataset.done = 1;
   }
 }

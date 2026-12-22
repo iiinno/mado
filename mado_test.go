@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -112,6 +113,27 @@ func TestMarkdownIsSafe(t *testing.T) {
 		if !strings.Contains(body, good) {
 			t.Errorf("%q がない: %s", good, body)
 		}
+	}
+}
+
+// 文書の中のパスは、実在して開けるものだけがリンクになる
+func TestMarkdownPaths(t *testing.T) {
+	home, _, h := setup(t)
+	doc := "---\ntitle: 見本\ntags: [a, b]\n---\n`sub/b.go:12` `p/sub/b.go` `sub/none.go` `.ssh/id_ed25519` ` a b `\n\n```go\nsub/b.go\n```\n\n[済み `sub/b.go`](sub/b.go)\n\n|a|\n|-|\n|1|\n"
+	write(t, home+"/p/sub/b.go", "package b")
+	write(t, home+"/p/paths.md", doc)
+	var d struct{ HTML string }
+	if err := json.Unmarshal(get(h, "/api/doc?p="+url.QueryEscape(home+"/p/paths.md")).Body.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	link := `<a href="/f` + home + `/p/sub/b.go`
+	for _, good := range []string{link + `#L12"`, link + `"`, "<dt>tags</dt><dd>a</dd><dd>b</dd>", `<div class="tbl"><div class="sc"><table>`, `<div class="code" data-lang="go">`} {
+		if !strings.Contains(d.HTML, good) {
+			t.Errorf("%q がない: %s", good, d.HTML)
+		}
+	}
+	if n := strings.Count(d.HTML, "<a "); n != 3 {
+		t.Errorf("リンクが%d個ある。3個のはず: %s", n, d.HTML)
 	}
 }
 

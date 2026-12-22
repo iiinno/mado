@@ -4,6 +4,7 @@ import (
 	"bytes"
 	stdhtml "html"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -216,10 +217,18 @@ func (nodeHTML) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 		case "math", "latex-math":
 			w.WriteString(`<div class="math display">` + stdhtml.EscapeString(code) + "</div>\n")
 		default:
-			w.WriteString(`<pre class="code"><code>` + snippetHTML(code, lang) + "</code></pre>\n")
+			w.WriteString(codeBlock(code, lang) + "\n")
 		}
 		return ast.WalkSkipChildren, nil
 	})
+}
+
+func codeBlock(code, lang string) string {
+	label := ""
+	if lang != "" {
+		label = ` data-lang="` + stdhtml.EscapeString(lang) + `"`
+	}
+	return `<div class="code"` + label + `><pre><code>` + snippetHTML(code, lang) + "</code></pre></div>"
 }
 
 func blockText(n ast.Node, src []byte) string {
@@ -253,6 +262,7 @@ var sanitizer = func() *bluemonday.Policy {
 	// class と data- を自由に許すと、文書がこのアプリの画面や操作になりすませる。
 	p.AllowAttrs("class").Matching(regexp.MustCompile(`^(code|chart|front|math( display)?|alert \w+|footnote[\w-]*|[cksnfta]|ins|del)$`)).Globally()
 	p.AllowAttrs("data-title").OnElements("blockquote")
+	p.AllowAttrs("data-lang").Matching(regexp.MustCompile(`^[\w+#.-]{1,20}$`)).OnElements("div")
 	p.AllowAttrs("align").Globally()
 	p.AllowAttrs("id").Matching(regexp.MustCompile(`^\S+$`)).Globally()
 	p.AllowDataURIImages()
@@ -293,8 +303,53 @@ func appURL(prefix, path, frag string) string {
 	return s
 }
 
+// links は文書の中の名前やパスを、実在するファイルに結び付ける。
+type links struct {
+	dir   string                                 // 文書のあるフォルダ
+	note  func(target string) string             // [[名前]] の行き先
+	exist func(path string) (Kind, bool)         // 開いてよいファイルかと、その種類
+	seen  map[string]struct{ path, frag string } // 同じ語を何度も調べない
+}
+
+// 「web/app.js」「main.go:42」のように、パスかファイル名と読める語だけを調べる
+var pathLike = regexp.MustCompile(`^(~?/|\.{0,2}/)?[\p{L}\p{N}_.@+-]+(/[\p{L}\p{N}_.@+-]+)*/?(:\d+){0,2}$`)
+
+// locate は、文書のフォルダから上へたどりながらパスを探す。リポジトリの根から書いたパスも見つかる。
+func (l *links) locate(text string) (path, frag string) {
+	if len(text) < 3 || len(text) > 200 || !pathLike.MatchString(text) || (!strings.Contains(text, "/") && kindOf(strings.SplitN(text, ":", 2)[0]) == KOther) {
+		return "", ""
+	}
+	if hit, ok := l.seen[text]; ok {
+		return hit.path, hit.frag
+	}
+	ref := text
+	if rest, ok := strings.CutPrefix(ref, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			ref = home + "/" + rest
+		}
+	}
+	for dir, i := l.dir, 0; i < 6; dir, i = filepath.Dir(dir), i+1 {
+		p, f, ok := localTarget((&url.URL{Path: ref}).String(), dir)
+		if !ok {
+			break
+		}
+		if _, ok := l.exist(p); ok {
+			path, frag = p, f
+			break
+		}
+		if strings.HasPrefix(ref, "/") || dir == "/" {
+			break
+		}
+	}
+	l.seen[text] = struct{ path, frag string }{path, frag}
+	return path, frag
+}
+
 // relink はリンクと画像の行き先をこのアプリのURLに直し、IDに接頭辞を付けて画面側のIDと分ける。
-func relink(src, dir string) string {
+// 幅のある表は包んで横に動かせるようにし、実在するファイルを指すコード片はリンクにする。
+func (l *links) relink(src string) string {
+	dir := l.dir
+	inLink, inPre, inTable, inCode := 0, 0, 0, false
 	z := xhtml.NewTokenizer(strings.NewReader(src))
 	var b strings.Builder
 	b.Grow(len(src) + len(src)/8)
@@ -303,11 +358,50 @@ func relink(src, dir string) string {
 		if tt == xhtml.ErrorToken {
 			return b.String()
 		}
+		if tt == xhtml.EndTagToken {
+			raw := string(z.Raw())
+			switch name, _ := z.TagName(); string(name) {
+			case "a":
+				inLink--
+			case "pre":
+				inPre--
+			case "code":
+				inCode = false
+			case "table":
+				if inTable--; inTable >= 0 {
+					raw += "</div></div>"
+				}
+			}
+			b.WriteString(raw)
+			continue
+		}
+		if tt == xhtml.TextToken && inCode && inLink == 0 && inPre == 0 {
+			raw := string(z.Raw())
+			if p, frag := l.locate(stdhtml.UnescapeString(raw)); p != "" {
+				raw = l.anchor(p, frag, "") + raw + "</a>"
+			}
+			b.WriteString(raw)
+			continue
+		}
 		if tt != xhtml.StartTagToken && tt != xhtml.SelfClosingTagToken {
 			b.Write(z.Raw())
 			continue
 		}
 		t := z.Token()
+		before, after := "", ""
+		if tt == xhtml.StartTagToken {
+			switch t.Data {
+			case "a":
+				inLink++
+			case "pre":
+				inPre++
+			case "code":
+				inCode = true
+			case "table":
+				inTable++
+				before = `<div class="tbl"><div class="sc">`
+			}
+		}
 		var extra []xhtml.Attribute
 		kept := t.Attr[:0]
 		for _, a := range t.Attr {
@@ -325,12 +419,18 @@ func relink(src, dir string) string {
 				} else if p, frag, ok := localTarget(a.Val, dir); ok {
 					a.Val = appURL("/f", p, frag)
 					extra = append(extra, xhtml.Attribute{Key: "data-p", Val: p})
+					if k, ok := l.exist(p); ok {
+						extra = append(extra, xhtml.Attribute{Key: "data-k", Val: string(k)})
+					}
 				} else {
 					extra = append(extra, xhtml.Attribute{Key: "target", Val: "_blank"}, xhtml.Attribute{Key: "rel", Val: "noopener noreferrer"})
 				}
 			case "src":
 				if p, _, ok := localTarget(a.Val, dir); ok {
 					a.Val = appURL("/raw", p, "")
+					if _, ok := l.exist(p); ok && inLink == 0 && t.Data == "img" {
+						before, after = l.anchor(p, "", ` class="pic"`), "</a>"
+					}
 				}
 			case "target", "rel":
 				continue
@@ -341,8 +441,13 @@ func relink(src, dir string) string {
 			extra = append(extra, xhtml.Attribute{Key: "loading", Val: "lazy"}, xhtml.Attribute{Key: "decoding", Val: "async"})
 		}
 		t.Attr = append(kept, extra...)
-		b.WriteString(t.String())
+		b.WriteString(before + t.String() + after)
 	}
+}
+
+func (l *links) anchor(path, frag, attrs string) string {
+	k, _ := l.exist(path)
+	return `<a` + attrs + ` href="` + stdhtml.EscapeString(appURL("/f", path, frag)) + `" data-p="` + stdhtml.EscapeString(path) + `" data-k="` + string(k) + `">`
 }
 
 func splitFrontmatter(src []byte) (front, body []byte) {
@@ -360,12 +465,53 @@ func splitFrontmatter(src []byte) (front, body []byte) {
 	return nil, src
 }
 
-func renderMarkdown(src []byte, dir string, find func(string) string) (string, []Heading, error) {
+// frontHTML は、文書の先頭の設定を「名前: 値」の表にする。入れ子を含むときは元の文字のまま畳む。
+func frontHTML(front string) string {
+	var b strings.Builder
+	key, vals := "", []string{}
+	flush := func() {
+		if key == "" {
+			return
+		}
+		b.WriteString("<dt>" + stdhtml.EscapeString(key) + "</dt>")
+		for _, v := range vals {
+			if v = strings.Trim(strings.TrimSpace(v), `"'`); v != "" {
+				b.WriteString("<dd>" + stdhtml.EscapeString(v) + "</dd>")
+			}
+		}
+		key, vals = "", nil
+	}
+	for _, line := range strings.Split(front, "\n") {
+		if strings.TrimSpace(line) == "" || line[0] == '#' {
+			continue
+		}
+		if item, ok := strings.CutPrefix(strings.TrimSpace(line), "- "); ok && key != "" && !strings.Contains(item, ": ") {
+			vals = append(vals, item)
+			continue
+		}
+		k, v, ok := strings.Cut(line, ":")
+		v = strings.TrimSpace(v)
+		if !ok || line[0] == ' ' || line[0] == '\t' || v == "|" || v == ">" || strings.HasPrefix(v, "{") {
+			return `<details class="front"><summary>プロパティ</summary>` + codeBlock(front, "yaml") + "</details>"
+		}
+		flush()
+		if key = strings.TrimSpace(k); strings.HasPrefix(v, "[") && strings.HasSuffix(v, "]") {
+			vals = strings.Split(v[1:len(v)-1], ",")
+		} else {
+			vals = []string{v}
+		}
+	}
+	flush()
+	return `<dl class="front">` + b.String() + "</dl>"
+}
+
+func renderMarkdown(src []byte, l links) (string, []Heading, error) {
+	l.seen = map[string]struct{ path, frag string }{}
 	src = bytes.ReplaceAll(src, []byte("\r\n"), []byte("\n"))
 	front, body := splitFrontmatter(src)
 	md := goldmark.New(
 		goldmark.WithExtensions(extension.Linkify, extension.Strikethrough, extension.TaskList,
-			extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)), extension.Footnote, extension.CJK, &wikilink.Extender{Resolver: noteResolver{find}}),
+			extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)), extension.Footnote, extension.CJK, &wikilink.Extender{Resolver: noteResolver{l.note}}),
 		goldmark.WithParserOptions(
 			parser.WithAutoHeadingID(),
 			parser.WithInlineParsers(util.Prioritized(mathInline{}, 150)),
@@ -390,12 +536,12 @@ func renderMarkdown(src []byte, dir string, find func(string) string) (string, [
 
 	var buf bytes.Buffer
 	if len(front) > 0 {
-		buf.WriteString(`<details class="front"><summary>プロパティ</summary><pre class="code"><code>` + snippetHTML(string(front), "yaml") + "</code></pre></details>\n")
+		buf.WriteString(frontHTML(string(front)) + "\n")
 	}
 	if err := md.Renderer().Render(&buf, body, doc); err != nil {
 		return "", nil, err
 	}
-	return relink(sanitizer.SanitizeReader(&buf).String(), dir), toc, nil
+	return l.relink(sanitizer.SanitizeReader(&buf).String()), toc, nil
 }
 
 func plainText(n ast.Node, src []byte) string {

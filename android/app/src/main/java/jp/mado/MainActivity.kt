@@ -176,6 +176,7 @@ class MainActivity : Activity() {
                 if (!isMain) return@addWebMessageListener
                 val m = JSONObject(message.data.orEmpty()); val data = m.optString("data")
                 when (m.optString("type")) {
+                    "ready" -> { root.rootWindowInsets?.let(::fit); pushTones() } // 画面の準備ができた。ここで渡せば取りこぼさない
                     "back" -> takeBack(data == "true")
                     "haptic" -> performHapticFeedback(if (data == "firm") HapticFeedbackConstants.LONG_PRESS else if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK)
                     "copy" -> clipboard().setPrimaryClip(ClipData.newPlainText("mado", data))
@@ -196,7 +197,7 @@ class MainActivity : Activity() {
         override fun onPageCommitVisible(view: WebView, url: String) {
             if (view !== web) return
             drawn = true
-            pushInsets(); cover.hide(); root.invalidate()
+            cover.hide(); root.invalidate()
         }
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (view === web && request.isForMainFrame) {
@@ -273,6 +274,19 @@ class MainActivity : Activity() {
     }
     private var cssInsets = 0 to 0
     private fun pushInsets() = js("window.mado&&mado.insets(${cssInsets.first},${cssInsets.second})")
+
+    // ---- 端末が壁紙から作った色を、画面の配色に渡す ----
+    private fun pushTones() {
+        if (Build.VERSION.SDK_INT < 31) return
+        val steps = mapOf(10 to 900, 20 to 800, 30 to 700, 40 to 600, 80 to 200, 90 to 100, 95 to 50, 99 to 10)
+        val tones = JSONObject()
+        for ((key, name) in listOf("p" to "accent1", "s" to "accent2", "t" to "accent3", "n" to "neutral1")) for ((tone, step) in steps) {
+            if (tone > 90 && key != "n") continue
+            @SuppressLint("DiscouragedApi") val id = resources.getIdentifier("system_${name}_$step", "color", "android")
+            if (id != 0) tones.put("$key$tone", "#%06x".format(getColor(id) and 0xffffff))
+        }
+        js("window.mado&&mado.tones($tones)")
+    }
 
     // ---- 戻る。画面が受けるときだけ割り込み、それ以外は端末の標準の動きに任せる ----
     private var told: Boolean? = null

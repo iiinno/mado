@@ -25,6 +25,14 @@ export function spring(stiff = 380, damp = 1, v = 0) {
   return hit;
 }
 
+// M3 Expressive のばね。値は androidx の ExpressiveMotionTokens と同じ。
+// fast は小さな部品、base は画面の一部、slow は画面全体。fade は色と濃さに使い、はずませない
+export const FAST = { stiff: 800, damp: 0.6 }, BASE = { stiff: 380, damp: 0.8 }, SLOW = { stiff: 200, damp: 0.8 };
+for (const [k, o] of Object.entries({ fast: FAST, base: BASE, slow: SLOW, fade: { stiff: 1600, damp: 1 } })) {
+  const s = spring(o.stiff, o.damp);
+  document.documentElement.style.setProperty("--" + k, `${s.duration | 0}ms ${s.easing}`);
+}
+
 // Track は、1つの値で動く部品の集まり。parts は [要素, x => スタイル] の並び。
 export class Track {
   constructor(parts, x = 0) { this.parts = parts; this.x = x; this.run = null; this.set(x); }

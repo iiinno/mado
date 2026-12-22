@@ -1,5 +1,5 @@
 import { $, esc, icon } from "./util.js";
-import { Track, Speed, tick } from "./motion.js";
+import { Track, Speed, tick, BASE } from "./motion.js";
 
 // 下から出るメニュー。指で下へ払うと閉じる。放す前なら引き戻せる
 const dlg = $("#sheet"), scrim = $(".scrim", dlg), panel = $(".panel", dlg), inner = $(".inner", dlg);
@@ -7,13 +7,13 @@ let track = null, h = 1;
 
 export const act = (id, ic, name, state = "") => `<button class="act" data-act="${id}">${icon(ic)}<span>${name}</span>${state ? `<em>${state}</em>` : ""}</button>`;
 export const sheetOpen = () => dlg.open;
-export function openSheet(title, html) {
-  inner.innerHTML = `<h2>${esc(title)}</h2>${html}`;
+export function openSheet(title, html, mark = "") {
+  inner.innerHTML = `<h2>${mark}<span>${esc(title)}</span></h2>${html}`;
   if (!dlg.open) dlg.showModal();
   inner.scrollTop = 0; h = panel.offsetHeight;
   track?.stop();
   track = new Track([[scrim, (x) => ({ opacity: x })], [panel, (x) => ({ transform: `translateY(${(1 - x) * h}px)` })]], 0);
-  track.to(1, { stiff: 460, damp: 0.92 });
+  track.to(1, BASE);
 }
 export async function closeSheet(v = 0) {
   if (!dlg.open) return;

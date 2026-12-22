@@ -15,7 +15,7 @@ export function mount(s, d, thumb) {
   let list = [{ p: d.p, v: d.v || v0 || "" }], at = 0;
   const deck = $("#deck"); // 状態バーの分だけ、画面の上端は下がる
   let W = innerWidth, H = deck.clientHeight, T = deck.getBoundingClientRect().top;
-  const room = () => H - (bar.classList.contains("away") ? 0 : bar.offsetHeight);
+  const room = () => (bar.classList.contains("away") ? H : bar.offsetTop - T - 8);
 
   // ---- 1枚分の枠。小さな絵をすぐ出し、本物が読めたら差し替える ----
   const boxes = new Map();

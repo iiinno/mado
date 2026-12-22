@@ -187,7 +187,16 @@ func (s *Server) buildDoc(n *Node, source bool) (*Doc, error) {
 	switch {
 	case d.Kind == KMd && !source:
 		snap := s.index.Current()
-		d.HTML, d.TOC, err = renderMarkdown([]byte(src), filepath.Dir(n.path), func(t string) string { return snap.FindNote(t, n.path) })
+		d.HTML, d.TOC, err = renderMarkdown([]byte(src), links{dir: filepath.Dir(n.path),
+			note: func(t string) string { return snap.FindNote(t, n.path) },
+			exist: func(p string) (Kind, bool) {
+				if t, err := s.fence.Resolve(p); err != nil {
+					return "", false
+				} else if t.info.IsDir() {
+					return KDir, true
+				}
+				return kindOf(filepath.Base(p)), true
+			}})
 		return d, err
 	case d.Kind == KTable && !source:
 		if t, rows, ok := tableHTML(src, extOf(name) == "tsv"); ok {

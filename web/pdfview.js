@@ -25,7 +25,7 @@ export async function mount(s, d) {
   s.drawn = true;
   let pdf;
   try { pdf = await task.promise; } catch (e) {
-    if (box.isConnected) s.body.innerHTML = `<div class="empty"><h1>${e.name === "PasswordException" ? "パスワード付きのPDFです" : "PDFを開けません"}</h1><p>メニューの「端末に保存」から、別のアプリで開けます。</p></div>`;
+    if (box.isConnected) s.body.innerHTML = `<div class="empty"><h1>${e.name === "PasswordException" ? "パスワード付きのPDFです" : "PDFを開けません"}</h1><p>メニューの「保存」から、別のアプリで開けます。</p></div>`;
     return;
   }
   if (!box.isConnected) return;
