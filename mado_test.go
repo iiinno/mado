@@ -119,7 +119,7 @@ func TestPasted(t *testing.T) {
 	home, srv, _ := setup(t)
 	for q, line := range map[string]int{
 		home + "/p/app.js:1": 1, "~/p/app.js": 0, "app.js:1": 1, "https://pc:1/app.js:1": 1, "https://pc:1/~/p/app.js": 0,
-		"https://pc:1/f" + home + "/p/app.js#L1": 1, "file://" + home + "/p/app.js": 0,
+		"https://pc:1/f" + slash(home) + "/p/app.js#L1": 1, "file://" + slash(home) + "/p/app.js": 0,
 	} {
 		if n, l := srv.pastedPath(q); n == nil || n.path != home+"/p/app.js" || l != line {
 			t.Errorf("%q → %+v, %d", q, n, l)
@@ -208,7 +208,7 @@ func TestViewScope(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `<script src="`+strings.TrimSuffix(page, "page.html")+`app.js">`) {
 		t.Error("一番上から始まる指定が隣のファイルに向いていない")
 	}
-	prefix := strings.TrimSuffix(page, home+"/p/page.html")
+	prefix := strings.TrimSuffix(page, escape(slash(home+"/p/page.html")))
 	for p, want := range map[string]int{"/p/app.js": 200, "/other/secret-plan.md": 403, "/p/ok/secret-plan.md": 403, "/p/app2.js": 403, "/p/.env": 403, "/top.html": 403} {
 		if w := get(h, prefix+slash(home)+p); w.Code != want {
 			t.Errorf("%s: %d、期待は %d", p, w.Code, want)
@@ -221,7 +221,7 @@ func TestViewScope(t *testing.T) {
 	if a, b := get(h, prefix+"/shots/a.png").Code, get(h, strings.TrimSuffix(prefix, "proj")+"app.js").Code; a != 200 || b != 403 {
 		t.Errorf("プロジェクトの中は %d、外は %d", a, b)
 	}
-	prefix = strings.TrimSuffix(page, home+"/p/page.html")
+	prefix = strings.TrimSuffix(page, escape(slash(home+"/p/page.html")))
 	if w := get(h, "/view/AAAA"+prefix[10:]+slash(home)+"/p/app.js"); w.Code != 403 {
 		t.Errorf("署名が違うのに %d", w.Code)
 	}
@@ -248,7 +248,7 @@ func TestSite(t *testing.T) {
 		return d
 	}
 	d := doc("/dist/about/index.html")
-	if !strings.HasSuffix(d.Site, web+"/dist") {
+	if !strings.HasSuffix(d.Site, escape(slash(web+"/dist"))) {
 		t.Fatalf("一番上が dist ではない: %s", d.Site)
 	}
 	body := get(h, d.View).Body.String()
@@ -664,7 +664,7 @@ func TestEmptyDir(t *testing.T) {
 	}
 	_ = os.Chmod(shut, 0)
 	defer os.Chmod(shut, 0o755)
-	if got := get(h, "/api/doc?p="+url.QueryEscape(shut)).Code; got != http.StatusForbidden && os.Getuid() != 0 {
+	if got := get(h, "/api/doc?p="+url.QueryEscape(shut)).Code; got != http.StatusForbidden && os.Getuid() > 0 { // 管理者と、許可の仕組みが違うWindowsでは確かめない
 		t.Errorf("読めないフォルダが空に見える: %d", got)
 	}
 }
@@ -749,12 +749,12 @@ func TestStandardConfig(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", home+"/.config")
 	c := standard(home)
-	if c.Projects != "" || len(c.Hidden) != 0 || c.Places[len(c.Places)-1].Path != "~" {
+	if c.Projects != "" || len(c.Hidden) != len(tempHidden) || c.Places[len(c.Places)-1].Path != "~" {
 		t.Fatalf("何もないホーム: %+v", c)
 	}
 	write(t, home+"/dev/app/a.md", "a")
 	write(t, home+"/.claude/plans/a.md", "a")
-	if c = standard(home); c.Projects != "~/dev" || !slices.Equal(c.Hidden, []string{"~/.claude/plans"}) {
+	if c = standard(home); c.Projects != "~/dev" || !slices.Equal(c.Hidden, append(slices.Clone(tempHidden), "~/.claude/plans")) {
 		t.Fatalf("フォルダを見つけていない: %+v", c)
 	}
 	if (Names{home, ""}).URL("/tmp/a.log", 0) != "/f/tmp/a.log" {

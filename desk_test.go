@@ -207,19 +207,19 @@ func TestKeep(t *testing.T) {
 	home, s, h := setup(t)
 	write(t, home+"/p/form/a.html", "<p>a</p>")
 	write(t, home+"/p/form/b.html", "<p>b</p>")
-	at := s.token(home+"/p/form/a.html") + escape(home+"/p/form/a.html")
+	at := s.token(home+"/p/form/a.html") + escape(slash(home)+"/p/form/a.html")
 	if w := post(h, at, `{"set":{"n":"{\"x\":1}","名":"<&>\""}}`); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	post(h, at, `{"set":{"n":null,"m":"文"}}`)
-	next := get(h, s.token(home+"/p/form/b.html")+escape(home+"/p/form/b.html")).Body.String()
+	next := get(h, s.token(home+"/p/form/b.html")+escape(slash(home)+"/p/form/b.html")).Body.String()
 	if !strings.Contains(next, "&#34;m&#34;:&#34;文&#34;") || strings.Contains(next, "&#34;n&#34;") {
 		t.Errorf("同じフォルダのページに、残したものが届かない: %s", next[:200])
 	}
 	if shot := get(h, at+"?mado=shot").Body.String(); strings.Contains(shot, "文") || !strings.Contains(shot, "data-quiet") {
 		t.Error("撮影のときに、残したものを読んだ")
 	}
-	if w := post(h, s.token(home+"/p/page.html")+escape(home+"/p/app.js"), `{}`); w.Code != 405 {
+	if w := post(h, s.token(home+"/p/page.html")+escape(slash(home)+"/p/app.js"), `{}`); w.Code != 405 {
 		t.Errorf("HTMLでないファイルへ書けた: %d", w.Code)
 	}
 	b, _ := json.Marshal(Card{Ask: true, Dir: home + "/p", Text: "書いて", Items: []Item{{Path: home + "/p/form/a.html"}}})

@@ -70,7 +70,7 @@ func TestDriveURL(t *testing.T) {
 		t.Skip("ドライブがあるのはWindowsだけ")
 	}
 	n := Names{"C:/Users/me", "C:/Users/me/p"}
-	for p, want := range map[string]string{"D:/x/a b.md": "/f/D%3A/x/a%20b.md", "C:/Users/me/p/a/b.go": "/a/b.go", "C:/Users/me/d.md": "/~/d.md"} {
+	for p, want := range map[string]string{"D:/x/a b.md": "/f/D%3A/x/a%20b.md", "C:/Users/me/p/web/b.go": "/web/b.go", "C:/Users/me/d.md": "/~/d.md"} {
 		if got := n.URL(p, 3); got != want+":3" {
 			t.Errorf("%s → %s、期待は %s", p, got, want)
 		}
