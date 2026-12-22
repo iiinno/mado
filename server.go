@@ -172,7 +172,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/chunk", s.handleChunk)
 	mux.HandleFunc("/api/search", s.handleSearch)
 	mux.HandleFunc("/api/server", s.handleServer)
-	mux.HandleFunc("/api/job", s.handleJob)
 	mux.HandleFunc("POST /api/answer", s.handleAnswer)
 	mux.HandleFunc("/api/run", s.handleRun)
 
@@ -336,7 +335,10 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	for _, p := range s.places {
 		names[p.Path] = p.Name
 	}
-	out := map[string]any{"agents": s.desk.known(), "places": places, "names": names, "app": s.appVersion(), "servers": s.servers.List(400 * time.Millisecond)}
+	s.desk.mu.Lock()
+	agents := s.desk.known()
+	s.desk.mu.Unlock()
+	out := map[string]any{"agents": agents, "places": places, "names": names, "app": s.appVersion(), "servers": s.servers.List(400 * time.Millisecond)}
 	if len(kinds) > 0 {
 		out["recent"] = snap.Recent(want, 80, 4)
 	} else {

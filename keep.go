@@ -17,7 +17,7 @@ import (
 )
 
 // 手元のHTMLが localStorage に書いたものを、PCに残す。隔離したページはブラウザに何も残せず、閉じると消えてしまうため。
-// 同じフォルダのページで分け合い、AIは mado data で読める。
+// 同じフォルダのページで分け合い、AIは mado_read で読める。
 
 const keepLimit = 4 << 20
 
@@ -128,13 +128,10 @@ func (d *Desk) Sent(file string, v json.RawMessage) bool {
 	if i < 0 {
 		i = slices.IndexFunc(d.Cards, has)
 	}
-	if i < 0 { // 質問されていないページ。そのファイルを作った仕事に、次に話しかけたときに渡す
+	if i < 0 { // 質問されていないページ。同じフォルダで動くAIが、次に道具を使ったときに渡す
 		id := make([]byte, 3)
 		rand.Read(id)
 		c := &Card{ID: hex.EncodeToString(id), Ask: true, Dir: filepath.Dir(file), Text: filepath.Base(file), Items: []Item{{Name: filepath.Base(file), Path: file, Kind: KHTML}}, At: time.Now().UnixMilli()}
-		if k := slices.IndexFunc(d.Jobs, func(j *Job) bool { return slices.Contains(j.Files, file) }); k >= 0 {
-			c.Job, c.Agent = d.Jobs[k].ID, d.Jobs[k].Agent
-		}
 		d.Cards = slices.Insert(d.Cards, 0, c)
 		d.Cards, i = d.Cards[:min(len(d.Cards), keepCards)], 0
 	}
@@ -152,7 +149,7 @@ func (t *Site) home() string {
 	return filepath.Dir(t.file)
 }
 
-// dataOf は、mado data が書き出す形。値がJSONなら、開いて読みやすくする。
+// dataOf は、mado_read がAIに返す形。値がJSONなら、開いて読みやすくする。
 func dataOf(k *Keeper, path string) (any, error) {
 	n, err := os.Stat(path)
 	if err != nil {

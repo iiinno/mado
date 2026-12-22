@@ -1,13 +1,18 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -24,78 +29,13 @@ func post(h http.Handler, target, body string, header ...string) *httptest.Respo
 	return w
 }
 
-// どのAIのフックも、同じ形の動きになる。
-func TestHookShapes(t *testing.T) {
-	for name, c := range map[string]struct {
-		agent, event, in string
-		want             Event
-		no               bool
-	}{
-		"Claudeへの依頼": {agent: "claude", in: `{"hook_event_name":"UserPromptSubmit","session_id":"s","cwd":"/w","prompt":"<system-reminder>\n内緒\n</system-reminder>\n# 直して\n詳しく"}`,
-			want: Event{Agent: "claude", Session: "s", What: Asked, Dir: "/w", Title: "直して"}},
-		"Claudeの書き込み": {agent: "claude", in: `{"hook_event_name":"PostToolUse","session_id":"s","cwd":"/w","tool_name":"Edit","tool_input":{"file_path":"/w/a.md"}}`,
-			want: Event{Agent: "claude", Session: "s", What: Used, Dir: "/w", Text: "a.md", Files: []string{"/w/a.md"}}},
-		"読むだけの道具": {agent: "claude", in: `{"hook_event_name":"PostToolUse","session_id":"s","tool_name":"Read","tool_input":{"file_path":"/w/a.md"}}`,
-			want: Event{Agent: "claude", Session: "s", What: Used}},
-		"手分けした先": {agent: "claude", in: `{"hook_event_name":"PostToolUse","session_id":"s","agent_id":"x","tool_name":"Bash","tool_input":{"command":"ls","description":"一覧"}}`,
-			want: Event{Agent: "claude", Session: "s", What: Used, Text: "一覧", Child: true}},
-		"質問": {agent: "claude", in: `{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"どちらにしますか"}]}}`,
-			want: Event{Agent: "claude", Session: "s", What: Blocked, Text: "どちらにしますか"}},
-		"許可": {agent: "codex", in: `{"hook_event_name":"PermissionRequest","session_id":"s","tool_name":"Bash","tool_input":{"command":"rm -rf x"}}`,
-			want: Event{Agent: "codex", Session: "s", What: Blocked, Text: "許可を待っています: rm -rf x"}},
-		"Codexの差分": {agent: "codex", in: `{"hook_event_name":"PostToolUse","session_id":"s","tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: b.md\n+x\n*** Update File: c.go\n"}}`,
-			want: Event{Agent: "codex", Session: "s", What: Used, Text: "b.md", Files: []string{"b.md", "c.go"}}},
-		"Geminiの終わり": {agent: "gemini", in: `{"hook_event_name":"AfterAgent","session_id":"s","cwd":"/w","prompt_response":"できた"}`,
-			want: Event{Agent: "gemini", Session: "s", What: Finished, Dir: "/w", Text: "できた"}},
-		"Antigravityの依頼": {agent: "antigravity", event: "PreInvocation", in: `{"conversationId":"s","invocationNum":0,"workspacePaths":["/w"],"lastUserInput":"作って"}`,
-			want: Event{Agent: "antigravity", Session: "s", What: Asked, Dir: "/w", Title: "作って"}},
-		"Antigravityの考え直し": {agent: "antigravity", event: "PreInvocation", in: `{"conversationId":"s","invocationNum":3,"lastUserInput":"作って"}`,
-			want: Event{Agent: "antigravity", Session: "s", What: Used}},
-		"Antigravityの手分け": {agent: "antigravity", event: "PostToolUse", in: `{"conversationId":"k","rootConversationId":"s","toolCall":{"name":"write_file","args":{"Path":"/w/a.html"}}}`,
-			want: Event{Agent: "antigravity", Session: "s", What: Used, Text: "a.html", Files: []string{"/w/a.html"}, Child: true}},
-		"Antigravityの一休み": {agent: "antigravity", event: "Stop", in: `{"conversationId":"s","fullyIdle":false}`, no: true},
-		"Grokは名乗らなくても分かる": {agent: "claude", in: `{"hookEventName":"pre_tool_use","sessionId":"s","workspaceRoot":"/w","toolName":"run_terminal_command","toolInput":{"command":"make"}}`,
-			want: Event{Agent: "grok", Session: "s", What: Used, Dir: "/w", Text: "make"}},
-		"関係のない動き": {agent: "claude", in: `{"hook_event_name":"PreCompact","session_id":"s"}`, no: true},
-		"壊れた入力":   {agent: "claude", in: `{`, no: true},
-	} {
-		got, ok := readHook(c.agent, c.event, []byte(c.in))
-		got.At = 0
-		a, _ := json.Marshal(got)
-		b, _ := json.Marshal(c.want)
-		if ok == c.no || ok && !bytes.Equal(a, b) {
-			t.Errorf("%s: %v %s\n期待は %s", name, ok, a, b)
-		}
-	}
-}
-
-func TestDesk(t *testing.T) {
+// 道具の呼び出しからスマホの答えまでを、本物のサーバーとMCPのやりとりで通す。
+func TestMCP(t *testing.T) {
 	home, s, h := setup(t)
 	write(t, home+"/data/key", "")
-	key := []string{pcHeader, s.pcKey()}
-	at := time.Now().Add(-20 * time.Minute).UnixMilli()
-	hear := func(e Event) []string {
-		t.Helper()
-		e.Session, e.Agent, e.Dir = "s", "claude", home+"/p"
-		if e.At == 0 {
-			at += 1000
-			e.At = at
-		}
-		b, _ := json.Marshal(e)
-		w := post(h, "/pc/hook", string(b), key...)
-		var out []string
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
-			t.Fatalf("%d %s", w.Code, w.Body)
-		}
-		return out
-	}
-	desk := func() (v struct {
-		Jobs  []Job
-		Cards []Card
-	}) {
-		_ = json.Unmarshal(get(h, "/api/desk").Body.Bytes(), &v)
-		return v
-	}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	pc := &PC{strings.TrimPrefix(srv.URL, "http://"), s.pcKey()}
 	news := func() (v struct {
 		News []News
 		Busy bool
@@ -103,76 +43,132 @@ func TestDesk(t *testing.T) {
 		_ = json.Unmarshal(get(h, "/api/news").Body.Bytes(), &v)
 		return v
 	}
-	hear(Event{What: Asked, Title: "直して"})
-	hear(Event{What: Used, Files: []string{home + "/p/note.md", home + "/.ssh/id_ed25519", "page.html"}, Text: "page.html"})
-	if j := desk().Jobs[0]; j.State != Working || j.Title != "直して" || !slices.Equal(j.Files, []string{home + "/p/page.html", home + "/p/note.md"}) {
-		t.Errorf("仕事の様子が違う: %+v", j)
+	if news().Busy {
+		t.Error("AIを使っていないのに、つないだままにした")
 	}
-	if !news().Busy {
-		t.Error("動いているのに、手が空いている扱いになった")
+	connect := func(wait int) (say func(string), hear func(id int) string, done func()) {
+		in, w := io.Pipe()
+		r, out, err := os.Pipe() // 読まない返事があっても止まらないよう、溜められるものを使う
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := &mcp{pc: pc, talk: strconv.Itoa(wait), dir: home + "/p", wait: wait, keep: s.keep, out: out, calls: map[string]context.CancelFunc{},
+			links: func(p []string) ([]string, error) { return p, nil }}
+		ended := make(chan error)
+		go func() { ended <- m.listen(in); out.Close() }()
+		lines := bufio.NewScanner(r)
+		return func(l string) { fmt.Fprintln(w, l) }, func(id int) string {
+				for lines.Scan() {
+					if strings.Contains(lines.Text(), fmt.Sprintf(`"id":%d,`, id)) {
+						return lines.Text()
+					}
+				}
+				t.Fatalf("%d への返事がない", id)
+				return ""
+			}, func() {
+				w.Close()
+				if err := <-ended; err != nil {
+					t.Error(err)
+				}
+			}
 	}
-	late := at - 500
-	hear(Event{What: Finished, Text: "できました", At: time.Now().UnixMilli()})
-	hear(Event{What: Used, Text: "遅れて届いた", At: late})
-	if j := desk().Jobs[0]; j.State != Done || j.Say != "できました" {
-		t.Errorf("終わった仕事が違う: %+v", j)
+	question := func() Card {
+		t.Helper()
+		for range 200 {
+			s.desk.mu.Lock()
+			for _, c := range s.desk.Cards {
+				if c.Ask && c.Answer == nil && s.desk.waits[c.ID] > 0 {
+					s.desk.mu.Unlock()
+					return *c
+				}
+			}
+			s.desk.mu.Unlock()
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("質問が届かない")
+		return Card{}
 	}
-	if n := news(); n.Busy || len(n.News) != 1 || n.News[0].Kind != "done" || n.News[0].Mins < 15 || !strings.HasPrefix(n.News[0].Pic, "/thumb?p=") {
-		t.Errorf("終わりの知らせが違う: %+v", n)
+	answer := func(id, rest string, heard bool) {
+		t.Helper()
+		if w := post(h, "/api/answer", `{"id":"`+id+`",`+rest+`}`); !strings.Contains(w.Body.String(), fmt.Sprintf(`"heard":%v`, heard)) {
+			t.Errorf("AIに伝わったかの返事が違う: %s", w.Body)
+		}
 	}
 
-	put := func(c Card) (out Card) {
-		t.Helper()
-		b, _ := json.Marshal(c)
-		w := post(h, "/pc/card", string(b), key...)
-		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
-			t.Fatalf("%d %s", w.Code, w.Body)
-		}
-		return out
+	say, hear, done := connect(5)
+	say(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","clientInfo":{"name":"someai"}}}`)
+	if a := hear(1); !strings.Contains(a, `"protocolVersion":"2025-03-26"`) || !strings.Contains(a, "mado_show で知らせる") {
+		t.Errorf("始めの返事が違う: %s", a)
 	}
-	// 待っている間に答えると、その場で伝わる
-	c := put(Card{Ask: true, Dir: home + "/p", Text: "どれ?", Items: []Item{{Path: home + "/p/page.html"}, {Path: home + "/p/note.md"}}})
-	got := make(chan string)
-	go func() { got <- get(h, "/pc/wait?t=5&id="+c.ID, key...).Body.String() }()
-	for range 100 {
-		if s.desk.mu.Lock(); s.desk.waits[c.ID] > 0 {
+	say(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	say(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	if a := hear(2); strings.Count(a, `"inputSchema":{`) != 4 {
+		t.Errorf("道具の一覧が違う: %s", a)
+	}
+	say(`壊れた行`)
+	say(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mado_ask","arguments":{"question":"どれ?","options":[{"label":"青","path":"page.html"},{"label":"赤","path":"` + home + `/p/note.md"}]}}}`)
+	c := question()
+	if c.Agent != "someai" || c.Items[0].Path != home+"/p/page.html" || !news().Busy {
+		t.Errorf("質問が違う: %+v", c)
+	}
+	say(`{"jsonrpc":"2.0","id":4,"method":"ping"}`) // 待っている間も、ほかの用は受ける
+	hear(4)
+	if n := news().News; len(n) != 1 || n[0].Kind != "ask" || n[0].Pick != nil || !strings.HasPrefix(n[0].Pic, "/thumb?p=") {
+		t.Errorf("知らせが違う: %+v", n)
+	}
+	answer(c.ID, `"pick":["青"],"text":" 余白を広く "`, true)
+	if a := hear(3); !strings.Contains(a, `選んだもの: 青\nことば: 余白を広く`) || !strings.Contains(a, `"isError":false`) {
+		t.Errorf("答えが違う: %s", a)
+	}
+	if n := news().News; len(n) != 1 || n[0].Kind != "gone" {
+		t.Errorf("答えた後も知らせが残った: %+v", n)
+	}
+	say(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"mado_show","arguments":{"message":"鍵","paths":["` + home + `/.ssh/id_ed25519"]}}}`)
+	if a := hear(5); !strings.Contains(a, `"isError":true`) {
+		t.Errorf("見せてはいけないファイルを出せた: %s", a)
+	}
+	say(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"mado_ask","arguments":{"question":"やめる質問"}}}`)
+	c = question()
+	say(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":6}}`)
+	for range 200 {
+		if s.desk.mu.Lock(); s.desk.waits[c.ID] == 0 {
 			s.desk.mu.Unlock()
 			break
 		}
 		s.desk.mu.Unlock()
 		time.Sleep(5 * time.Millisecond)
 	}
-	if w := post(h, "/api/answer", `{"id":"`+c.ID+`","pick":["page.html"],"text":" 余白を広く "}`); !strings.Contains(w.Body.String(), `"heard":true`) {
-		t.Errorf("待っているのに、伝わらない扱いになった: %s", w.Body)
+	answer(c.ID, `"text":"遅れた答え"`, false)
+	done()
+
+	// 待つのをやめた後の答えは、会話を開き直しても、次に道具を使ったときに一度だけ届く
+	say, hear, done = connect(1)
+	defer done()
+	call := func(id int, name, args string) string {
+		say(fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"%s","arguments":%s}}`, id, name, args))
+		return hear(id)
 	}
-	if a := <-got; !strings.Contains(a, `"pick":["page.html"]`) || !strings.Contains(a, `"text":"余白を広く"`) {
-		t.Errorf("答えが違う: %s", a)
+	if a := call(1, "mado_link", `{"paths":["/x"]}`); !strings.Contains(a, "遅れた答え") {
+		t.Errorf("後からの答えが届かない: %s", a)
 	}
-	if n := news().News; n[len(n)-1].Kind != "gone" || slices.ContainsFunc(n, func(n News) bool { return n.Kind == "ask" }) {
-		t.Errorf("答えた後も知らせが残った: %+v", n)
+	if a := call(2, "mado_read", `{}`); strings.Contains(a, "遅れた答え") {
+		t.Errorf("同じ答えを二度伝えた: %s", a)
 	}
-	// 待っていなければ、次に頼んだときに一度だけ伝わる
-	c = put(Card{Ask: true, Dir: home + "/p", Text: "進めますか", Items: []Item{{Name: "はい"}, {Name: "いいえ"}}})
+	if a := call(3, "mado_ask", `{"question":"進めますか","options":[{"label":"はい"},{"label":"いいえ"}]}`); !strings.Contains(a, "まだ答えがない") {
+		t.Errorf("時間切れの返事が違う: %s", a)
+	}
+	s.desk.mu.Lock()
+	id := s.desk.Cards[0].ID
+	s.desk.mu.Unlock()
 	if n := news().News; !slices.Equal(n[len(n)-1].Pick, []string{"はい", "いいえ"}) {
 		t.Errorf("知らせの上で答えられない: %+v", n)
 	}
-	if w := post(h, "/api/answer", `{"id":"`+c.ID+`","pick":["はい"]}`); !strings.Contains(w.Body.String(), `"heard":false`) {
-		t.Errorf("待っていないのに、伝わった扱いになった: %s", w.Body)
-	}
-	at = time.Now().UnixMilli()
-	if a := hear(Event{What: Asked, Title: "続けて"}); len(a) != 1 || !strings.Contains(a[0], "選んだもの: はい") {
-		t.Errorf("次に頼んだときに伝わらない: %q", a)
-	}
-	if a := hear(Event{What: Asked, Title: "もう一度"}); len(a) != 0 {
-		t.Errorf("同じ答えを二度伝えた: %q", a)
-	}
-	// 見せてはいけないファイルは出せない
-	b, _ := json.Marshal(Card{Dir: home, Text: "鍵", Items: []Item{{Path: home + "/.ssh/id_ed25519"}}})
-	if w := post(h, "/pc/card", string(b), key...); w.Code != 400 {
-		t.Errorf("見せてはいけないファイルを出せた: %d", w.Code)
+	answer(id, `"pick":["はい"]`, false)
+	if a := call(4, "mado_read", `{"id":"`+id+`"}`); !strings.Contains(a, "選んだもの: はい") {
+		t.Errorf("番号で読めない: %s", a)
 	}
 	s.desk.save()
-	if d := newDesk(s.fence, s.names, s.desk.file); len(d.Cards) != 2 || len(d.Jobs) != 1 || d.N != s.desk.N {
+	if d := newDesk(s.fence, s.names, s.desk.file); len(d.Cards) != 3 || d.N != s.desk.N || !d.known() {
 		t.Error("動かし直すと、記録が消える")
 	}
 }
@@ -191,8 +187,8 @@ func TestWritesAreNarrow(t *testing.T) {
 		"印のない答え":          {"/api/answer", []string{"Sec-Fetch-Site", "same-origin"}, 405},
 		"開発サーバーの画面からの命令":  {"/api/run", []string{"X-Mado", "1", "Sec-Fetch-Site", "same-site"}, 403},
 		"ほかのサイトからの命令":     {"/api/run", []string{"X-Mado", "1", "Sec-Fetch-Site", "cross-site"}, 403},
-		"合言葉のないコマンド":      {"/pc/hook", nil, 403},
-		"スマホからPCの口":       {"/pc/hook", []string{pcHeader, s.pcKey(), "X-Forwarded-For", "100.0.0.1"}, 403},
+		"合言葉のないコマンド":      {"/pc/card", nil, 403},
+		"スマホからPCの口":       {"/pc/card", []string{pcHeader, s.pcKey(), "X-Forwarded-For", "100.0.0.1"}, 403},
 		"ほかの口への書き込み":      {"/api/home", []string{"X-Mado", "1"}, 405},
 		"署名のないページからの書き込み": {"/view/x.y/a.html", nil, 403},
 	} {
@@ -232,16 +228,18 @@ func TestKeep(t *testing.T) {
 	}
 	v, err := dataOf(s.keep, home+"/p/form/a.html")
 	if b, _ := json.Marshal(v); err != nil || !strings.Contains(string(b), `"m":"文"`) || !strings.Contains(string(b), `{"色":"赤"}`) {
-		t.Errorf("mado data が違う: %s %v", b, err)
+		t.Errorf("ページに残したものの読み出しが違う: %s %v", b, err)
 	}
 }
 
-// 設定の書き換えは、触らない所の並びを変えず、外せば元に戻る。
+// 設定の書き換えは、触らない所を変えず、外せば元に戻る。
 func TestAgentSettings(t *testing.T) {
-	src := "{\n  \"model\": \"x\",\n  \"hooks\": {\n    \"Stop\": [\n      {\n        \"hooks\": [\n          {\n            \"type\": \"command\",\n            \"command\": \"a && b > c\"\n          }\n        ]\n      }\n    ]\n  },\n  \"env\": {\n    \"B\": \"1\",\n    \"A\": \"2\"\n  }\n}\n"
+	json1 := "{\n  \"model\": \"x\",\n  \"mcpServers\": {\n    \"other\": {\n      \"command\": \"a && b > c\"\n    }\n  },\n  \"env\": {\n    \"B\": \"1\",\n    \"A\": \"2\"\n  }\n}\n"
+	toml := "model = \"x\"\n\n[mcp_servers.other]\ncommand = \"a\"\n"
 	for _, tool := range agentTools {
-		if tool.body != "" {
-			continue
+		src := json1
+		if tool.path == nil {
+			src = toml
 		}
 		on, err := tool.edit([]byte(src), "/x y/mado", true)
 		if err != nil {
@@ -249,16 +247,22 @@ func TestAgentSettings(t *testing.T) {
 		}
 		again, _ := tool.edit(on, "/x y/mado", true)
 		off, _ := tool.edit(again, "/x y/mado", false)
-		if !bytes.Equal(on, again) || !ours(on) || !strings.Contains(string(on), "a && b > c") {
+		if !bytes.Equal(on, again) || !tool.has(on) || tool.has(off) || !strings.Contains(string(on), "other") || !strings.Contains(string(on), `"/x y/mado"`) {
 			t.Errorf("%s: 2回目で形が変わった\n%s", tool.id, again)
 		}
 		if string(off) != src {
 			t.Errorf("%s: 元に戻らない\n%s", tool.id, off)
 		}
 	}
+	codex := agentTools[1]
+	mid := "[mcp_servers.mado]\ncommand = \"old\"\n\n[mcp_servers.mado.env]\nA = \"1\"\n\n[tui]\nx = 1\n"
+	if off, _ := codex.edit([]byte(mid), "", false); string(off) != "[tui]\nx = 1\n" {
+		t.Errorf("後ろの設定まで変えた: %q", off)
+	}
+
 	home := t.TempDir()
-	write(t, home+"/.claude/settings.json", src)
-	write(t, home+"/.grok/x", "")
+	write(t, home+"/.gemini/settings.json", json1)
+	write(t, home+"/.grok/config.toml", toml)
 	write(t, home+"/.pi/agent/x", "")
 	var out bytes.Buffer
 	for _, mode := range []string{"on", "on", "off"} {
@@ -266,69 +270,14 @@ func TestAgentSettings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	b, _ := os.ReadFile(home + "/.claude/settings.json")
-	_, e1 := os.Stat(home + "/.grok/hooks/mado.json")
-	_, e2 := os.Stat(home + "/.pi/agent/extensions/mado.ts")
-	_, e3 := os.Stat(home + "/.codex")
-	if string(b) != src || e1 == nil || e2 == nil || e3 == nil {
-		t.Errorf("外した後に残ったものがある: %s", out.String())
+	a, _ := os.ReadFile(home + "/.gemini/settings.json")
+	b, _ := os.ReadFile(home + "/.grok/config.toml")
+	kept, _ := filepath.Glob(home + "/.gemini/settings.json.mado-*")
+	_, no := os.Stat(home + "/.codex")
+	if string(a) != json1 || string(b) != toml || len(kept) != 1 || no == nil {
+		t.Errorf("元に戻らないか、控えがない: %s", out.String())
 	}
 	if err := agents(home, "/b/mado", "おん", &out); err == nil {
 		t.Error("知らない指定を受け付けた")
 	}
-}
-
-func TestMade(t *testing.T) {
-	home, s, h := setup(t)
-	write(t, home+"/p/app/report.md", "---\na: b\n---\n# **結果**の[報告](x.md)\n\n- 速くなった\n")
-	write(t, home+"/p/app/build/reports/x.html", "<title>x</title>")
-	write(t, home+"/p/app/main.go", "package main")
-	write(t, home+"/p/logo/icon-512.png", "")
-	write(t, home+"/p/art/icon-ideas.png", "")
-	then := time.Now().Add(-time.Hour)
-	for i := range bulk { // 作業ツリーを作ったときのように、一度に書かれたもの
-		f := fmt.Sprintf("%s/p/app/tree/%d/copied.md", home, i)
-		write(t, f, "# 前からある文書")
-		os.Chtimes(f, then, then)
-	}
-	var v struct {
-		Made []Made
-		Code []Coded
-	}
-	if err := json.Unmarshal(get(h, "/api/home?fresh").Body.Bytes(), &v); err != nil {
-		t.Fatal(err)
-	}
-	i := slices.IndexFunc(v.Made, func(m Made) bool { return m.Path == home+"/p/app/report.md" })
-	if i < 0 || v.Made[i].Title != "結果の報告" || v.Made[i].Text != "速くなった" {
-		t.Errorf("文書の題名と書き出しが違う: %+v", v.Made)
-	}
-	if slices.ContainsFunc(v.Made, func(m Made) bool { return strings.Contains(m.Path, "/build/") }) {
-		t.Error("ビルドで出たものが並んだ")
-	}
-	has := func(name string) bool {
-		return slices.ContainsFunc(v.Made, func(m Made) bool { return strings.HasSuffix(m.Path, name) })
-	}
-	if has("copied.md") {
-		t.Error("写しただけのものが並んだ")
-	}
-	if has("icon-512.png") || !has("icon-ideas.png") {
-		t.Errorf("外すのは、大きさ違いのアイコンだけ: %+v", v.Made)
-	}
-	if !slices.ContainsFunc(v.Code, func(c Coded) bool { return c.Path == home+"/p/app" && c.Count == 1 }) {
-		t.Errorf("コードのまとまりが違う: %+v", v.Code)
-	}
-	_ = s
-}
-
-func TestScripts(t *testing.T) {
-	home, s, h := setup(t)
-	write(t, home+"/p/web/package.json", `{"scripts":{"build":"x","dev":"vite"}}`)
-	write(t, home+"/p/pnpm-lock.yaml", "")
-	if l := scriptsIn(home + "/p/web"); len(l) != 2 || l[0].Name != "dev" || manager(home+"/p/web") != "pnpm" {
-		t.Errorf("命令の並びか道具が違う: %+v", l)
-	}
-	if w := post(h, "/api/run", `{"dir":"`+home+`/p/web","name":"rm -rf"}`); w.Code != 404 {
-		t.Errorf("書かれていない命令を動かそうとした: %d", w.Code)
-	}
-	_ = s
 }

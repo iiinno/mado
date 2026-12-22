@@ -19,35 +19,10 @@ import (
 	"time"
 )
 
-// AIとスマホの間に立つ机。どのAIからも同じ形で、仕事の様子・できたもの・質問が届き、答えを返す。
+// AIとスマホの間に立つ机。AIからの質問とできたものを並べ、スマホの答えを返す。
 //
-//	AI → PC     mado hook(仕事の様子)、mado ask(質問)、mado show(できたもの)が /pc/ に送る
-//	スマホ      /api/desk で今の様子を読み、/api/answer で答え、/api/news で知らせを受け取る
-//
-// AIごとの違いは hook.go が吸収するので、ここから先に AI の名前で分かれる処理はない。
-
-type State string
-
-const (
-	Working State = "work"
-	Waiting State = "wait" // 許可や答えを待っている
-	Done    State = "done"
-)
-
-// Job は、AIへの頼みごと1回分。同じ会話で次を頼むと、同じ Job が始めからやり直す。
-type Job struct {
-	ID    string   `json:"id"`
-	Agent string   `json:"agent"`
-	Title string   `json:"title"`
-	Dir   string   `json:"dir"`
-	State State    `json:"state"`
-	Doing string   `json:"doing,omitempty"`
-	Say   string   `json:"say,omitempty"` // 終わったときの返事か、待っている理由
-	Files []string `json:"files,omitempty"`
-	Since int64    `json:"since"` // 頼んだ時刻
-	At    int64    `json:"at"`    // 最後に動いた時刻
-	Tools int      `json:"tools"`
-}
+//	AI → PC     mado mcp(どのAIも、同じ道具を呼ぶ)が /pc/ に送る
+//	スマホ      /api/desk で並んでいるものを読み、/api/answer で答え、/api/news で知らせを受け取る
 
 type Item struct {
 	Name string `json:"name"`
@@ -61,7 +36,7 @@ type Card struct {
 	ID     string  `json:"id"`
 	Ask    bool    `json:"ask"`
 	Agent  string  `json:"agent,omitempty"`
-	Job    string  `json:"job,omitempty"`
+	Talk   string  `json:"talk,omitempty"` // どの会話から来たか
 	Dir    string  `json:"dir"`
 	Text   string  `json:"text"`
 	Items  []Item  `json:"items,omitempty"`
@@ -81,21 +56,20 @@ type Answer struct {
 // News は、スマホへの知らせ。番号が続いているので、つながっていなかった間の分も受け取れる。
 type News struct {
 	N     int64    `json:"n"`
-	Kind  string   `json:"kind"` // ask・show・wait・done・gone(前の知らせを消す)
-	ID    string   `json:"id"`   // Card か Job
+	Kind  string   `json:"kind"` // ask・show・gone(前の知らせを消す)
+	ID    string   `json:"id"`   // Card
 	Title string   `json:"title,omitempty"`
 	Text  string   `json:"text,omitempty"`
 	URL   string   `json:"url,omitempty"`
 	Pic   string   `json:"pic,omitempty"`
 	Pick  []string `json:"pick,omitempty"` // 知らせの上で、そのまま答えられる選択肢
-	Mins  int      `json:"mins,omitempty"`
 	At    int64    `json:"at"`
 }
 
 const (
-	keepJobs, keepCards, keepNews = 60, 40, 60
-	lostAfter                     = time.Hour // これより長く動きがなければ、終わりの知らせが届かなかったとみなす
-	askAfter                      = 20 * time.Second
+	keepCards, keepNews = 40, 60
+	usedFor             = 2 * time.Hour  // AIが最後にmadoとやりとりしてから、まだ使っているとみなす長さ
+	askFor              = 12 * time.Hour // 質問に答えてもらうのを、つないだまま待つ長さ
 )
 
 type Desk struct {
@@ -104,10 +78,10 @@ type Desk struct {
 	names Names
 
 	mu    sync.Mutex
-	Jobs  []*Job        `json:"jobs"` // 新しい順
-	Cards []*Card       `json:"cards"`
+	Cards []*Card       `json:"cards"` // 新しい順
 	News  []News        `json:"news"`
 	N     int64         `json:"n"`
+	Used  int64         `json:"used"` // AIが最後にmadoとやりとりした時刻
 	wake  chan struct{} // 何か変わると閉じ、新しいものに替わる
 	waits map[string]int
 	dirty bool
@@ -127,7 +101,7 @@ func newDesk(fence *Fence, names Names, file string) *Desk {
 func (d *Desk) changed() {
 	close(d.wake)
 	d.wake = make(chan struct{})
-	if !d.dirty { // 道具を使うたびに書かず、1秒分をまとめる
+	if !d.dirty { // 続けて変わるときは、1秒分をまとめて書く
 		d.dirty = true
 		time.AfterFunc(time.Second, d.save)
 	}
@@ -149,13 +123,6 @@ func (d *Desk) save() {
 	}
 }
 
-func (d *Desk) job(id string) *Job {
-	if i := slices.IndexFunc(d.Jobs, func(j *Job) bool { return j.ID == id }); i >= 0 {
-		return d.Jobs[i]
-	}
-	return nil
-}
-
 func (d *Desk) card(id string) *Card {
 	if i := slices.IndexFunc(d.Cards, func(c *Card) bool { return c.ID == id }); i >= 0 {
 		return d.Cards[i]
@@ -172,19 +139,6 @@ func (d *Desk) tell(n News) {
 	}
 }
 
-// visible は、AIが触ったファイルのうち、スマホで開いてよいものだけを返す。
-func (d *Desk) visible(dir string, files []string) (out []string) {
-	for _, f := range files {
-		if !filepath.IsAbs(f) {
-			f = filepath.Join(dir, f)
-		}
-		if n, err := d.fence.Resolve(f); err == nil && !n.info.IsDir() {
-			out = append(out, n.path)
-		}
-	}
-	return out
-}
-
 func (d *Desk) where(dir string) string {
 	if dir == "" || dir == d.names.home {
 		return "ホーム"
@@ -195,87 +149,29 @@ func (d *Desk) where(dir string) string {
 	return filepath.Base(dir)
 }
 
-// Hear は、AIの様子を1つ受け取る。返すのは、そのAIにまだ伝えていない答え。
-func (d *Desk) Hear(e Event) (answers []string) {
+// Use は、AIがmadoとつながったか、道具を使ったことを覚える。
+func (d *Desk) Use() {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	j := d.job(e.Session)
-	if j == nil {
-		if e.What == Ended {
-			return nil
-		}
-		j = &Job{ID: e.Session, Since: e.At, State: Working}
-		d.Jobs = append(d.Jobs, j)
-	}
-	if e.At < j.At && e.What != Asked { // 裏で動くフックは、順番が入れ替わって届くことがある
-		return nil
-	}
-	was := j.State
-	j.At, j.Agent = e.At, e.Agent
-	if e.Dir != "" {
-		j.Dir = e.Dir
-	}
-	if t := oneLine(e.Title, 90); t != "" {
-		j.Title = t
-	}
-	for _, f := range d.visible(e.Dir, e.Files) {
-		j.Files = slices.Insert(slices.DeleteFunc(j.Files, func(x string) bool { return x == f }), 0, f)
-	}
-	j.Files = j.Files[:min(len(j.Files), 24)]
-	if e.Child { // 手分けした先の動きは、触ったファイルだけを受け取る
-		d.changed()
-		return nil
-	}
-	switch e.What {
-	case Asked:
-		j.State, j.Since, j.Doing, j.Say, j.Files, j.Tools = Working, e.At, "", "", nil, 0
-		for _, c := range d.Cards {
-			if c.Answer != nil && !c.Answer.Told && (c.Job == j.ID || c.Job == "" && j.Dir != d.names.home && within(c.Dir, j.Dir)) {
-				c.Answer.Told = true
-				answers = append(answers, fmt.Sprintf("「%s」への、スマホからの答え。\n%s", c.Text, c.Answer))
-			}
-		}
-	case Used:
-		j.State, j.Tools, j.Say = Working, j.Tools+1, ""
-		if e.Text != "" {
-			j.Doing = oneLine(e.Text, 80)
-		}
-	case Blocked:
-		j.State, j.Say = Waiting, oneLine(e.Text, 200)
-		at := j.At
-		time.AfterFunc(askAfter, func() { d.stillWaiting(j, at) }) // PCの前ですぐ答えたときは、知らせない
-	case Finished, Ended:
-		if j.State == Done {
-			break
-		}
-		j.State, j.Doing, j.Say = Done, "", clip(strings.TrimSpace(e.Text), 600)
-		if mins := int(j.At-j.Since) / 60000; mins >= 3 && e.What == Finished {
-			n := News{Kind: "done", ID: j.ID, Title: cmpOr(j.Title, d.where(j.Dir)), Text: cmpOr(oneLine(j.Say, 240), d.where(j.Dir)), URL: "/ai/" + j.ID, Mins: mins}
-			for _, f := range j.Files {
-				if n.Pic = d.pic(f); n.Pic != "" {
-					break
-				}
-			}
-			d.tell(n)
-		}
-	}
-	if was == Waiting && j.State != Waiting {
-		d.withdraw(j.ID)
-	}
-	slices.SortStableFunc(d.Jobs, func(a, b *Job) int { return int(max(-1, min(1, b.At-a.At))) })
-	d.Jobs = d.Jobs[:min(len(d.Jobs), keepJobs)]
+	d.Used = time.Now().UnixMilli()
 	d.changed()
-	return answers
 }
 
-func (d *Desk) stillWaiting(j *Job, at int64) {
+// Left は、AIが待つのをやめた後に届いた答えを、一度だけ返す。会話を開き直すと番号が変わるので、同じフォルダの分も渡す。ホームで動くAIには、ほかの会話の分まで渡さない。
+func (d *Desk) Left(talk, dir string) []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if j.State != Waiting || j.At != at {
-		return
+	out := []string{}
+	for _, c := range d.Cards {
+		if c.Answer != nil && !c.Answer.Told && (c.Talk == talk || !within(d.names.home, dir) && within(c.Dir, dir)) {
+			c.Answer.Told = true
+			out = append(out, fmt.Sprintf("「%s」への答え\n%s", c.Text, c.Answer))
+		}
 	}
-	d.tell(News{Kind: "wait", ID: j.ID, Title: cmpOr(j.Title, d.where(j.Dir)), Text: cmpOr(j.Say, "許可を待っています"), URL: "/ai/" + j.ID})
-	d.changed()
+	if len(out) > 0 {
+		d.changed()
+	}
+	return out
 }
 
 // withdraw は、用の済んだ知らせをスマホから消させる。
@@ -318,14 +214,6 @@ func (d *Desk) Put(c *Card) error {
 	id := make([]byte, 3)
 	rand.Read(id)
 	c.ID, c.At, c.Answer = hex.EncodeToString(id), time.Now().UnixMilli(), nil
-	if c.Job == "" { // どの会話からかを知らせないAIは、同じフォルダで動いている仕事と結び付ける
-		if i := slices.IndexFunc(d.Jobs, func(j *Job) bool { return j.State != Done && j.Dir == c.Dir }); i >= 0 {
-			c.Job = d.Jobs[i].ID
-		}
-	}
-	if j := d.job(c.Job); j != nil {
-		c.Agent = cmpOr(c.Agent, j.Agent)
-	}
 	d.Cards = slices.Insert(d.Cards, 0, c)
 	d.Cards = d.Cards[:min(len(d.Cards), keepCards)]
 	n := News{Kind: "show", ID: c.ID, Title: c.Text, Text: d.where(c.Dir), URL: "/ai/" + c.ID}
@@ -423,33 +311,23 @@ func (a *Answer) String() string {
 	return strings.Join(l, "\n")
 }
 
-// view は、画面に出す分。すぐ終わる自動の処理は、並べても見る意味がないので外す。
+// view は、画面に出す分。
 func (d *Desk) view() map[string]any {
 	now := time.Now().UnixMilli()
-	jobs, cards := []Job{}, []Card{}
-	for _, j := range d.Jobs {
-		age := now - j.At
-		switch {
-		case j.State == Done && (age > (24*time.Hour).Milliseconds() || j.At-j.Since < 60_000 && len(j.Files) == 0),
-			j.State != Done && age > lostAfter.Milliseconds(),
-			j.State == Working && j.Tools == 0 && now-j.Since < 15_000:
-			continue
-		}
-		jobs = append(jobs, *j)
-	}
+	cards := []Card{}
 	for _, c := range d.Cards {
 		if now-c.At < (7 * 24 * time.Hour).Milliseconds() {
 			cards = append(cards, *c)
 		}
 	}
-	return map[string]any{"jobs": jobs, "cards": cards, "now": now}
+	return map[string]any{"cards": cards, "agents": d.known(), "now": now}
 }
 
 // busy は、知らせがこれから生まれそうかを返す。スマホは、これが false になれば、つなぎっぱなしをやめる。
 func (d *Desk) busy() bool {
 	now := time.Now().UnixMilli()
-	return slices.ContainsFunc(d.Jobs, func(j *Job) bool { return j.State != Done && now-j.At < lostAfter.Milliseconds() }) ||
-		slices.ContainsFunc(d.Cards, func(c *Card) bool { return c.Ask && c.Answer == nil && now-c.At < (12*time.Hour).Milliseconds() })
+	return now-d.Used < usedFor.Milliseconds() ||
+		slices.ContainsFunc(d.Cards, func(c *Card) bool { return c.Ask && c.Answer == nil && now-c.At < askFor.Milliseconds() })
 }
 
 // ---- スマホとのやりとり ----
@@ -477,7 +355,7 @@ func (d *Desk) stream(w http.ResponseWriter, r *http.Request, gap time.Duration,
 		case <-r.Context().Done():
 			return
 		case <-wake:
-			select { // 道具を続けて使っている間は、まとめて送る
+			select { // 続けて変わるときは、まとめて送る
 			case <-time.After(gap):
 			case <-r.Context().Done():
 				return
@@ -505,25 +383,8 @@ func (s *Server) handleDesk(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, v)
 }
 
-// handleJob は、仕事が触ったファイルを、一覧に並べられる形で返す。
-func (s *Server) handleJob(w http.ResponseWriter, r *http.Request) {
-	s.desk.mu.Lock()
-	var files []string
-	if j := s.desk.job(r.URL.Query().Get("id")); j != nil {
-		files = slices.Clone(j.Files)
-	}
-	s.desk.mu.Unlock()
-	out := []Hit{}
-	for _, f := range files {
-		if n, err := s.fence.Resolve(f); err == nil {
-			out = append(out, Hit{Path: n.path, Kind: kindOf(n.path), Time: n.info.ModTime().UnixMilli(), Size: n.info.Size()})
-		}
-	}
-	sendJSON(w, map[string]any{"files": out})
-}
-
-// known は、これまでにAIの様子が届いたことがあるか。
-func (d *Desk) known() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.Jobs)+len(d.Cards) > 0 }
+// known は、これまでにAIがつながったことがあるか。mu を持って呼ぶ。
+func (d *Desk) known() bool { return d.Used > 0 || len(d.Cards) > 0 }
 
 func (s *Server) handleNews(w http.ResponseWriter, r *http.Request) {
 	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
@@ -590,11 +451,12 @@ func (s *Server) handlePC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch strings.TrimPrefix(r.URL.Path, "/pc/") {
-	case "hook":
-		var e Event
-		if readBody(w, r, 1<<20, &e) {
-			sendJSON(w, s.desk.Hear(e))
-		}
+	case "hello":
+		s.desk.Use()
+		sendJSON(w, nil)
+	case "left":
+		q := r.URL.Query()
+		sendJSON(w, s.desk.Left(q.Get("talk"), q.Get("dir")))
 	case "card":
 		var c Card
 		if !readBody(w, r, 256<<10, &c) {

@@ -1,16 +1,14 @@
-import { $, $$, esc, base, dirname, urlOf, rawURL, thumbURL, icon, store, ago, toast, api, post, native } from "./util.js";
+import { $, $$, esc, base, urlOf, rawURL, thumbURL, icon, store, ago, toast, api, post, native } from "./util.js";
 import { badge } from "./shapes.js";
 import { spring, reduced, tick } from "./motion.js";
-import { PICTURED, row, short, placeName, flash } from "./views.js";
+import { PICTURED, placeName, flash } from "./views.js";
 
-// AIの様子と、AIからの質問。PCから届いた今の様子を1つだけ持ち、トップ画面とAIの画面が同じものを描く
+// AIからの質問と、できたもの。PCから届いたものを1つだけ持ち、トップ画面とAIの画面が同じものを描く
 export const isAI = (k) => /^:ai\b/.test(k);
 const NAMES = { claude: "Claude", codex: "Codex", gemini: "Gemini", antigravity: "Antigravity", grok: "Grok", pi: "Pi", cursor: "Cursor", ai: "AI" };
 const who = (a) => esc(NAMES[a] || a || "AI");
 const place = (d) => esc(placeName(d) || base(d));
-export const span = (ms) => { const m = Math.floor(ms / 60000); return m < 1 ? "1分未満" : m < 60 ? m + "分" : `${Math.floor(m / 60)}時間${m % 60 ? (m % 60) + "分" : ""}`; };
-
-let now = store.get("desk", { jobs: [], cards: [] }), es = null, rest = 0;
+let now = store.get("desk", { cards: [] }), es = null, rest = 0;
 const eyes = new Set();
 const got = ({ data }) => { now = JSON.parse(data); store.set("desk", now); for (const f of eyes) f(); };
 // 見ている画面がある間だけ、PCとつなぐ。変わったときだけ届くので、待っている間は何も通らない
@@ -20,48 +18,32 @@ function sync() {
 }
 document.addEventListener("visibilitychange", sync);
 export const desk = {
-  get jobs() { return now.jobs; }, get cards() { return now.cards; },
+  get cards() { return now.cards; },
   watch(f) { eyes.add(f); sync(); const t = setInterval(() => document.visibilityState === "visible" && f(), 30000); return () => { clearInterval(t); eyes.delete(f); sync(); }; },
   again() { es?.close(); es = null; sync(); },
   ask: (id) => now.cards.find((c) => c.id === id),
 };
 
 const open1 = (c) => c.ask && !c.answer;
-const line = (id, k, cls, title, sub, key = id) => `<a class="row b ai${cls && " is-" + cls}" data-key="ai:${key}" href="/ai/${id}" data-p=":ai:${id}" data-k="ai">${badge(k)}<span><b>${esc(title)}</b><small>${sub}</small></span></a>`;
-const jobRow = (j) => line(j.id, j.state === "wait" ? "wait" : j.state === "done" ? "done" : "run", j.state, j.title || place(j.dir), `${who(j.agent)} · ${j.title ? place(j.dir) + " · " : ""}` + (j.state === "done" ? `${ago(j.at)}に終了` : j.state === "wait" ? "許可を待っています" : span(Date.now() - j.since) + (j.doing ? " · " + esc(j.doing) : "")));
-const cardRow = (c) => line(c.id, c.ask ? "ask" : "show", c.ask && !c.answer ? "wait" : "", c.text, `${who(c.agent)} · ${place(c.dir)} · ${c.answer ? "回答済み" : ago(c.at)}`);
+const cardRow = (c) => `<a class="row b ai${open1(c) ? " is-wait" : ""}" data-key="ai:${c.id}" href="/ai/${c.id}" data-p=":ai:${c.id}" data-k="ai">${badge(c.ask ? "ask" : "show")}<span><b>${esc(c.text)}</b><small>${who(c.agent)} · ${place(c.dir)} · ${c.answer ? "回答済み" : ago(c.at)}</small></span></a>`;
 const call = (c) => `<a class="big b call" data-key="ai:${c.id}" href="/ai/${c.id}" data-p=":ai:${c.id}" data-k="ai"><span><em>${who(c.agent)}が答えを待っています</em><b>${esc(c.text)}</b><small>${c.items?.length ? c.items.length + "つの案 · " : ""}${place(c.dir)}</small></span>${badge("ask")}</a>`;
 
-// トップ画面に出す分。質問、許可待ち、動いているもの、前に見てから終わったものの順
+// トップ画面に出す分。まだ答えていない質問と、前に見てから届いたものだけを並べる
 export function brief(since) {
-  const asks = now.cards.filter(open1).slice(0, 3), wait = now.jobs.filter((j) => j.state === "wait"), run = now.jobs.filter((j) => j.state === "work").sort((a, b) => a.since - b.since);
-  const fresh = now.jobs.filter((j) => j.state === "done" && j.at > since), shows = now.cards.filter((c) => !c.ask && c.at > since);
-  const rows = [...wait.map(jobRow).slice(0, 3), ...shows.map(cardRow).slice(0, 3), ...run.map(jobRow).slice(0, 3), ...fresh.map(jobRow).slice(0, 3)];
-  const all = now.jobs.length + now.cards.length;
-  if (!asks.length && !rows.length) return all ? `<h2 class="top b">AIの様子</h2><div class="list"><a class="more b" href="/ai" data-p=":ai" data-k="ai">いま動いているものはありません</a></div>` : "";
-  const count = [run.length && `${run.length}件が動いています`, wait.length && `${wait.length}件が返事待ち`].filter(Boolean).join("、");
-  return `<h2 class="top b">AIの様子${count ? `<small>${count}</small>` : ""}</h2>${asks.map(call).join(`<div class="gap b"></div>`)}${asks.length && rows.length ? `<div class="gap b"></div>` : ""}` +
-    (rows.length ? `<div class="list">${rows.join("")}${all > rows.length + asks.length ? `<a class="more b" href="/ai" data-p=":ai" data-k="ai">すべて見る</a>` : ""}</div>` : "");
+  const asks = now.cards.filter(open1).slice(0, 3), shows = now.cards.filter((c) => !c.ask && c.at > since).slice(0, 3), n = asks.length + shows.length;
+  if (!now.cards.length) return "";
+  if (!n) return `<div class="list"><a class="row b" data-key="ai" href="/ai" data-p=":ai" data-k="ai">${badge("show")}<span><b>AIから届いたもの</b><small>新しいものはありません</small></span></a></div>`;
+  const rest = now.cards.length > n ? `<a class="more b" data-key="ai" href="/ai" data-p=":ai" data-k="ai">すべて見る</a>` : "";
+  return `<h2 class="top b">AIから</h2>${asks.map(call).join(`<div class="gap b"></div>`)}${asks.length && (shows.length || rest) ? `<div class="gap b"></div>` : ""}` + (shows.length || rest ? `<div class="list">${shows.map(cardRow).join("")}${rest}</div>` : "");
 }
 
 const sec = (name, rows) => (rows.length ? `<h2 class="top b">${name}</h2><div class="list">${rows.join("")}</div>` : "");
 function drawAll(s) {
-  const j = now.jobs, put = `<header class="hero b"><h1>AIの様子</h1></header>` + sec("答えを待っています", [...now.cards.filter(open1).map(cardRow), ...j.filter((x) => x.state === "wait").map(jobRow)]) + sec("動いています", j.filter((x) => x.state === "work").map(jobRow)) +
-    sec("できたもの", now.cards.filter((c) => !c.ask).map(cardRow)) + sec("終わりました", j.filter((x) => x.state === "done").map(jobRow)) + sec("答えた質問", now.cards.filter((c) => c.answer).map(cardRow));
-  s.body.innerHTML = (now.jobs.length + now.cards.length ? put : `<header class="hero b"><h1>AIの様子</h1></header>` + howto()) + `<div class="fill b"></div>`;
+  const c = now.cards;
+  s.body.innerHTML = `<header class="hero b"><h1>AIから</h1></header>` + (c.length ? sec("答えを待っています", c.filter(open1).map(cardRow)) + sec("できたもの", c.filter((x) => !x.ask).map(cardRow)) + sec("答えた質問", c.filter((x) => x.answer).map(cardRow)) : empty()) + `<div class="fill b"></div>`;
 }
-export const howto = () => `<div class="empty b"><h1>まだ届いていません</h1><p>PCで次の命令を実行すると、このPCのAIの様子が届きます。</p><button class="btn" data-copytext="mado agents on">${icon("copy")} mado agents on</button></div>`;
-
-// ---- 頼みごと1つ。触ったファイルをそのまま開ける ----
-async function drawJob(s, j) {
-  const { files } = await api("/api/job?id=" + encodeURIComponent(j.id)); if (s.dead) return;
-  const state = j.state === "done" ? `${ago(j.at)}に終了。${span(j.at - j.since)}かかりました` : j.state === "wait" ? j.say || "許可を待っています" : `動き始めて${span(Date.now() - j.since)}${j.doing ? "。いま: " + j.doing : ""}`;
-  const html = `<header class="hero b"><p class="meta">${who(j.agent)} · ${place(j.dir)}</p><h1 class="ask">${esc(j.title || place(j.dir))}</h1></header>
-    <div class="set b"><div class="state is-${j.state}">${badge(j.state === "wait" ? "wait" : j.state === "done" ? "done" : "run")}<p>${esc(state)}</p></div>${j.state === "done" && j.say ? `<p class="say">${esc(j.say)}</p>` : ""}${toAI(j.state === "done" ? "AIアプリで続ける" : j.state === "wait" ? "AIアプリで答える" : "AIアプリを開く")}</div>
-    ${sec("触ったファイル", files.map((e) => row(e, { where: true })))}${sec("この仕事からの質問とできたもの", now.cards.filter((c) => c.job === j.id).map(cardRow))}
-    <h2 class="top b">場所</h2><div class="list">${row({ p: j.dir, k: "dir", t: j.at }, { where: true })}</div><div class="fill b"></div>`;
-  if (html !== s.shown) { const y = s.el.scrollTop; s.body.innerHTML = s.shown = html; s.el.scrollTop = y; }
-}
+const empty = () => `<div class="empty b"><h1>まだ届いていません</h1>` + (now.agents ? `<p>AIに「madoで見せて」「madoで選ばせて」と頼むと、ここに届きます。</p></div>`
+  : `<p>PCで次の命令を実行すると、AIがここに質問やできたものを出せるようになります。</p><button class="btn" data-copytext="mado agents on">${icon("copy")} mado agents on</button></div>`);
 const toAI = (text) => (native ? `<button class="btn wide" data-act="aiapp">${icon("out")}${text}</button>` : "");
 
 // ---- 質問。案の中身を見比べて選び、ことばを添えて送る ----
@@ -74,8 +56,8 @@ function drawCard(s, c) {
   s.picked ??= new Set(c.answer?.pick || []);
   const key = JSON.stringify([c, s.redo]); if (key === s.shown) return; s.shown = key;
   const words = $("textarea", s.el)?.value ?? "", done = c.answer && !s.redo, items = c.items || [];
-  const reply = done ? `<div class="set b"><div class="state is-done">${badge("done")}<p>${c.answer.told ? "答えはAIに伝わりました" : "AIはいま待っていません。次に話しかけたときに伝わります"}</p></div><p class="say">${esc(answerText(c.answer))}</p>
-      <div class="duo"><button class="btn soft" data-act="copyanswer">${icon("copy")}答えをコピー</button><button class="btn soft" data-act="redo">答え直す</button></div>${c.answer.told ? "" : toAI("AIアプリを開く")}</div>`
+  const reply = done ? `<div class="set b"><div class="state">${badge("done")}<p>${c.answer.told ? "答えはAIに伝わりました" : "AIはいま待っていません。答えをAIアプリに貼ると伝わります"}</p></div><p class="say">${esc(answerText(c.answer))}</p>
+      ${c.answer.told || !native ? "" : `<button class="btn wide" data-act="carry">${icon("out")}コピーしてAIアプリを開く</button>`}<div class="duo"><button class="btn soft" data-act="copyanswer">${icon("copy")}答えをコピー</button><button class="btn soft" data-act="redo">答え直す</button></div></div>`
     : c.ask ? `<div class="set b"><textarea rows="3" placeholder="${items.length ? "直してほしい所があれば、ここに書く" : "ここに答えを書く"}" aria-label="ことばで答える" enterkeyhint="enter">${esc(words)}</textarea><button class="btn wide" data-act="send" disabled>${icon("send")}<span>AIに送る</span></button></div>` : `<div class="set b">${toAI("AIアプリを開く")}</div>`;
   const y = s.el.scrollTop;
   s.body.innerHTML = `<header class="hero b"><p class="meta">${who(c.agent)} · ${place(c.dir)} · ${ago(c.at)}</p><h1 class="ask">${esc(c.text)}</h1></header><div class="choices">${(done ? items.filter((x) => c.answer.pick?.includes(x.name) || !c.answer.pick?.length) : items).map((it) => choice(done ? { ...c, ask: false } : c, it, items.indexOf(it), s.picked)).join("")}</div>${reply}<div class="fill b"></div>`;
@@ -86,17 +68,16 @@ const ready = (s) => { const b = $('[data-act="send"]', s.el); if (b) b.disabled
 
 export const ai = {
   key: (s) => s.key.slice(4),
-  name(s) { const id = this.key(s); if (!id) return "AIの様子"; return desk.ask(id)?.text || now.jobs.find((j) => j.id === id)?.title || "AIの様子"; },
+  name(s) { const id = this.key(s); return desk.ask(id)?.text || "AIから"; },
   async load(s) {
     if (!now.now) { now = await api("/api/desk"); store.set("desk", now); }
     await this.draw(s);
   },
   async draw(s) {
     const id = this.key(s); if (!id) return drawAll(s);
-    const c = desk.ask(id), j = now.jobs.find((x) => x.id === id);
+    const c = desk.ask(id);
     if (c) return drawCard(s, c);
-    if (j) return drawJob(s, j);
-    s.body.innerHTML = `<header class="hero b"><h1>AIの様子</h1></header><div class="empty b"><h1>もう残っていません</h1><p>終わった仕事は1日、質問は7日で消えます。</p></div><div class="fill b"></div>`;
+    s.body.innerHTML = `<header class="hero b"><h1>AIから</h1></header><div class="empty b"><h1>もう残っていません</h1><p>質問とできたものは、7日で消えます。</p></div><div class="fill b"></div>`;
   },
   // 案を選ぶ。もう一度押すと外れる
   pick(s, el, name = el.dataset.pick) {

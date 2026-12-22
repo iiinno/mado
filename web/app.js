@@ -278,7 +278,7 @@ export async function open(url, { door, list, kind = "", source = false, from, y
     return;
   }
   settle(); closeFind();
-  const line = prev.kind === "ai" || door?.matches(".row, .big:not(.page), .work") ? lineOf(door.closest("#results") || prev.el) : null;
+  const line = door && (prev.kind === "ai" || door.matches(".row, .big:not(.page), .work")) ? lineOf(door.closest("#results") || prev.el) : null;
   prev.pause(); savePlaces();
   for (const s of stack.splice(at + 1)) s?.kill();
   const s = new Screen(route, { kind, line, ask: prev.kind === "ai" && door?.matches(".see") && desk.ask(ai.key(prev))?.ask ? ai.key(prev) : "" });
@@ -724,7 +724,7 @@ const actions = {
   wide: () => { const s = top(); s.setWide(!s.wide); tick(); }, errs: () => errSheet(top()),
   copyerrs: () => { const s = top(); copy(errText(s)); }, clearerrs: () => { const s = top(); s.errs = []; s.showErrs(); },
   stop: async () => { const s = top(), d = s.doc; try { await post("/api/run", { dir: d.dir, name: d.own, stop: true }); toast("止めました"); s.load(); } catch (e) { toast(e.message); } },
-  send: () => ai.send(top()), redo: () => ai.redo(top()), copyanswer: () => copy(ai.answer(top())), aiapp: () => native.send("aiapp"), chooseai: () => native.send("aiapp", "choose"), news: () => native.send("news", "ask"),
+  send: () => ai.send(top()), redo: () => ai.redo(top()), copyanswer: () => copy(ai.answer(top())), carry: () => (copy(ai.answer(top())), native.send("aiapp")), aiapp: () => native.send("aiapp"), chooseai: () => native.send("aiapp", "choose"), news: () => native.send("news", "ask"),
   next: () => turn(1), prev: () => turn(-1),
   reload: () => { const s = top(); s.errs = []; s.showErrs?.(); s.frame ? (s.frame.src = s.doc.at + s.where) : s.load(); },
   copylocal: () => copy("http://localhost" + top().key + (top().where || "")), sharelocal: () => shareURL(location.href, nameOf(top())),

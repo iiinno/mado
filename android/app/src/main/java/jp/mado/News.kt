@@ -30,7 +30,7 @@ import kotlin.concurrent.thread
 /*
  * PCのAIからの知らせ。
  *
- *   おまかせ  AIが動いている間だけつなぎ、止まれば切る。madoを開いていないときは、15分おきに確かめる
+ *   おまかせ  AIを使っている間だけつなぎ、使わなくなれば切る。それ以外は、15分おきに確かめる
  *   いつも    つないだままにする。間に合うのは速いが、電池を多めに使う
  *
  * つなぐのは Ear の1本だけ。画面・Watch・Check のどれかが要るときに動き、だれも要らなくなれば止まる。
@@ -39,14 +39,13 @@ import kotlin.concurrent.thread
 class Prefs(c: Context) {
     private val p = c.getSharedPreferences("news", Context.MODE_PRIVATE)
     var mode: String get() = p.getString("mode", "off")!!; set(v) = p.edit().putString("mode", v).apply()
-    var mins: Int get() = p.getInt("mins", 10); set(v) = p.edit().putInt("mins", v).apply()
     var last: Long get() = p.getLong("last", -1); set(v) = p.edit().putLong("last", v).apply()
     var ai: String get() = p.getString("ai", "")!!; set(v) = p.edit().putString("ai", v).apply()
 }
 
 object Ear {
     private val main = Handler(Looper.getMainLooper())
-    private val users = mutableMapOf<String, (Boolean) -> Unit>() // 使う相手と、AIが動いているかの伝え先
+    private val users = mutableMapOf<String, (Boolean) -> Unit>() // 使う相手と、AIを使っているかの伝え先
     private var turn = 0
     @Volatile private var con: HttpURLConnection? = null
     /** 今スマホに出ている画面。見れば分かるものは、重ねて知らせない。 */
@@ -114,14 +113,14 @@ object Notes {
     private fun manager(c: Context) = c.getSystemService(NotificationManager::class.java)
 
     fun channels(c: Context) = manager(c).createNotificationChannels(listOf(
-        NotificationChannel(ASK, "AIからの質問", NotificationManager.IMPORTANCE_HIGH).apply { description = "答えや許可を待っているとき" },
-        NotificationChannel(DONE, "終わった作業", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "長い作業が終わったときと、できたものを見せるとき" },
+        NotificationChannel(ASK, "AIからの質問", NotificationManager.IMPORTANCE_HIGH).apply { description = "AIが答えを待っているとき" },
+        NotificationChannel(DONE, "できたもの", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "作業が終わったときと、見てほしいものができたとき" },
         NotificationChannel(STAY, "PCとの接続", NotificationManager.IMPORTANCE_MIN).apply { description = "知らせを受け取るためにつないでいる間"; setShowBadge(false) },
     ))
     fun allowed(c: Context) = manager(c).areNotificationsEnabled()
 
     fun stay(c: Context): Notification = Notification.Builder(c, STAY).setSmallIcon(R.drawable.note).setColor(c.getColor(R.color.action))
-        .setContentTitle(if (Prefs(c).mode == "always") "PCとつながっています" else "AIの作業が終わるのを待っています")
+        .setContentTitle("PCとつながっています")
         .setContentIntent(page(c, "/ai")).setOngoing(true).build()
 
     private fun page(c: Context, path: String): PendingIntent = PendingIntent.getActivity(c, path.hashCode(),
@@ -130,12 +129,10 @@ object Notes {
     fun show(c: Context, prefs: Prefs, n: JSONObject) {
         val kind = n.getString("kind"); val id = n.getString("id")
         if (kind == "gone") { if (id != replied) manager(c).cancel(id, 1); return }
-        val mins = n.optInt("mins")
-        if (kind == "done" && mins < prefs.mins) return
         val here = Ear.looking()
         if (here == "/" || here?.startsWith("/ai") == true) return
-        val asks = kind == "ask" || kind == "wait"
-        val text = (when (kind) { "ask" -> "答えを待っています · "; "show" -> "できたもの · "; "done" -> "${span(mins)}で終わりました。"; else -> "" }) + n.optString("text")
+        val asks = kind == "ask"
+        val text = (if (asks) "答えを待っています · " else "できたもの · ") + n.optString("text")
         val b = Notification.Builder(c, if (asks) ASK else DONE).setSmallIcon(R.drawable.note).setColor(c.getColor(R.color.action))
             .setContentTitle(n.optString("title")).setContentText(text).setAutoCancel(true).setWhen(n.optLong("at")).setShowWhen(true)
             .setContentIntent(page(c, n.optString("url", "/ai")))
@@ -146,17 +143,15 @@ object Notes {
                 b.setLargeIcon(it).setStyle(Notification.BigPictureStyle().bigPicture(it).bigLargeIcon(null as Icon?).setSummaryText(text))
             }
         }
-        if (kind == "ask") {
+        if (asks) {
             val pick = n.optJSONArray("pick")
             for (i in 0 until minOf(pick?.length() ?: 0, 2)) pick!!.getString(i).let { b.addAction(Notification.Action.Builder(null, it, send(c, id, it, i)).build()) }
             b.addAction(Notification.Action.Builder(null, "ことばで答える", send(c, id, null, 9)).addRemoteInput(RemoteInput.Builder("text").setLabel("AIへの答え").build()).build())
-        } else if (kind == "wait" || kind == "done") prefs.ai.takeIf { it.isNotEmpty() }?.let { c.packageManager.getLaunchIntentForPackage(it) }?.let {
+        } else prefs.ai.takeIf { it.isNotEmpty() }?.let { c.packageManager.getLaunchIntentForPackage(it) }?.let {
             b.addAction(Notification.Action.Builder(null, "AIアプリを開く", PendingIntent.getActivity(c, 0, it, PendingIntent.FLAG_IMMUTABLE)).build())
         }
         manager(c).notify(id, 1, b.build())
     }
-
-    private fun span(m: Int) = if (m < 60) "${m}分" else "${m / 60}時間" + if (m % 60 > 0) "${m % 60}分" else ""
 
     private fun send(c: Context, id: String, pick: String?, i: Int): PendingIntent = PendingIntent.getBroadcast(c, i,
         Intent(c, Reply::class.java).setData(Uri.parse("mado:$id/$i")).putExtra("id", id).putExtra("pick", pick),
@@ -178,7 +173,7 @@ class Reply : BroadcastReceiver() {
             try {
                 val body = JSONObject().put("id", id).put("text", text).put("pick", org.json.JSONArray(listOfNotNull(pick)))
                 val heard = JSONObject(Pc.use(c) { Pc.text(c, "/api/answer", body.toString()) }).getBoolean("heard")
-                Notes.sent(c, id, if (heard) null else "次に話しかけたときに、AIに伝わります")
+                Notes.sent(c, id, if (heard) null else "AIは待っていません。押して、答えをAIアプリに貼ってください")
             } catch (e: Exception) { Notes.sent(c, id, "送れませんでした。押すと、madoで答えられます") } finally { wait.finish() }
         }
     }
@@ -196,13 +191,13 @@ class Watch : Service() {
     override fun onDestroy() { Ear.drop(this, "watch") }
 
     companion object {
-        /** 画面を離れるときに呼ぶ。動いている作業がなければ、つないですぐに自分で止まる。 */
+        /** 画面を離れるときに呼ぶ。AIを使っていなければ、つないですぐに自分で止まる。 */
         fun begin(c: Context) { if (Prefs(c).mode != "off") runCatching { c.startForegroundService(Intent(c, Watch::class.java)) } }
         fun end(c: Context) { c.stopService(Intent(c, Watch::class.java)) }
     }
 }
 
-/** 15分おきの確認。AIが動いていれば、許される間だけそのまま待つ。 */
+/** 15分おきの確認。AIを使っていれば、許される間だけそのまま待つ。 */
 class Check : JobService() {
     private val main = Handler(Looper.getMainLooper())
     private var job: JobParameters? = null

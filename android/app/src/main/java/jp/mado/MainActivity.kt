@@ -104,7 +104,7 @@ class MainActivity : Activity() {
         if (Prefs(this).mode != "off") Ear.hold(this, "screen")
         Watch.end(this)
     }
-    // 画面を離れても、AIが動いている間だけは知らせを待つ
+    // 画面を離れても、AIを使っている間だけは知らせを待つ
     override fun onStop() { super.onStop(); web.onPause(); Ear.looking = { null }; Watch.begin(this); Ear.drop(this, "screen"); link.stop() }
     override fun onDestroy() { super.onDestroy(); link.detach(way); popup?.destroy(); web.destroy() }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); web.saveState(out) }
@@ -176,13 +176,13 @@ class MainActivity : Activity() {
     // ---- AIからの知らせと、使っているAIアプリ ----
     private fun pushPhone() {
         val p = Prefs(this)
-        val m = JSONObject().put("news", p.mode).put("mins", p.mins).put("mute", p.mode != "off" && !Notes.allowed(this)).put("ai", p.ai.takeIf { it.isNotEmpty() }?.let(::label) ?: "")
+        val m = JSONObject().put("news", p.mode).put("mute", p.mode != "off" && !Notes.allowed(this)).put("ai", p.ai.takeIf { it.isNotEmpty() }?.let(::label) ?: "")
         js("window.mado&&mado.phone($m)")
     }
     private fun label(pkg: String) = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
     private fun news(data: String) {
         val p = Prefs(this); val was = p.mode
-        if (data == "ask") p.mode = "auto" else JSONObject(data).let { p.mode = it.optString("mode", p.mode); p.mins = it.optInt("mins", p.mins) }
+        p.mode = if (data == "ask") "auto" else JSONObject(data).getString("mode")
         if (was == "off" && p.mode != "off") p.last = -1 // それまでの知らせは出さない
         if (p.mode != "off" && !Notes.allowed(this)) {
             if (Build.VERSION.SDK_INT >= 33 && (shouldShowRequestPermissionRationale(POST_NOTIFICATIONS) || !getPreferences(MODE_PRIVATE).getBoolean("asked", false))) { getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply(); requestPermissions(arrayOf(POST_NOTIFICATIONS), 2) }

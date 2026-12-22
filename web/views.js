@@ -60,7 +60,7 @@ function tip(d) {
   if (!native) return d.app && /Android/.test(navigator.userAgent) ? card("app", "save", "アプリを入れる", "Tailscaleがオフのときも、そのまま開けるようになります。", `<a class="btn" href="/mado.apk" download>入れる</a>`) : "";
   if (!phone) return "";
   if (d.app > phone.v) return card("v" + d.app, "save", "新しいバージョンがあります", "設定と読みかけの場所は残ります。", `<a class="btn" href="/mado.apk" download>更新する</a>`);
-  if (phone.links && phone.news === "off" && d.agents) return card("news", "bell", "終わったら知らせる", "長い作業が終わったときと、AIが答えを待っているときだけ知らせます。", `<button class="btn" data-act="news">知らせを受け取る</button>`);
+  if (phone.links && phone.news === "off" && d.agents) return card("news", "bell", "AIからの知らせを受け取る", "AIが答えを待っているときと、見てほしいものができたときに届きます。", `<button class="btn" data-act="news">受け取る</button>`);
   return phone.links ? "" : card("links", "link", "リンクをこのアプリで開く", "次の画面で「リンクを追加」を押し、PCの名前にチェックを入れます。", `<button class="btn" data-act="links">設定を開く</button>`);
 }
 
@@ -117,10 +117,10 @@ export const home = {
     if (!s.switched) for (const el of fresh) if (el.dataset.k) flash(el);
     s.switched = false;
   },
-  // AIの様子だけは、PCから届くたびに描き直す
+  // AIから届いたものだけは、届くたびに描き直す
   ais(s, d = store.get("home", {})) {
     const box = $(".ais", s.el); if (!box) return;
-    const html = group ? "" : brief(since) || (d.agents === false && !store.get("shut", []).includes("agents") ? `<div class="tip b" data-tip="agents">${badge("run")}<span><b>AIの様子をここに出す</b><small>動いているか、終わったか、答えを待っているかが分かります。PCで次の命令を実行します。</small></span><div><button class="btn" data-copytext="mado agents on">命令をコピー</button><button data-shut>あとで</button></div></div>` : "");
+    const html = group ? "" : brief(since) || (d.agents === false && !store.get("shut", []).includes("agents") ? `<div class="tip b" data-tip="agents">${badge("show")}<span><b>AIとつなぐ</b><small>AIからの質問に答えたり、案を見比べて選んだりできます。PCで次の命令を実行します。</small></span><div><button class="btn" data-copytext="mado agents on">命令をコピー</button><button data-shut>あとで</button></div></div>` : "");
     if (html === s.drawnAI) return;
     const had = s.drawnAI !== undefined; s.drawnAI = html;
     if (!had) return void (box.innerHTML = html);
@@ -136,8 +136,8 @@ export const home = {
     const again = () => document.visibilityState === "visible" && this.load(s).catch(() => toast("PCに接続できません"));
     if (s.loaded) again();
     look(true);
-    // AIが動いている間は早めに、そうでなければゆっくり読み直す。AIの様子は、変わったときにPCから届く
-    let last = Date.now(); const due = () => Date.now() - last > (desk.jobs.some((j) => j.state === "work") ? 15000 : 60000), beat = () => due() && ((last = Date.now()), again());
+    // できたものは、見ている間だけ読み直す。AIから届くものは、変わったときにPCから来る
+    let last = Date.now(); const due = () => Date.now() - last > 30000, beat = () => due() && ((last = Date.now()), again());
     const timer = setInterval(beat, 5000), vis = () => { look(document.visibilityState === "visible"); last = Date.now(); again(); };
     document.addEventListener("visibilitychange", vis);
     s.whileLive(desk.watch(() => this.ais(s)));

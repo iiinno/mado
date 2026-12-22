@@ -2,58 +2,40 @@ package main
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strings"
+	"regexp"
+	"slices"
 	"time"
 )
 
-// AIのCLIそれぞれの設定に、mado hook を呼ぶ1行を足す。元の設定の並びと中身は変えず、書き換える前に控えを残す。
+// AIのCLIそれぞれの設定に、mado を MCP サーバーとして足す。元の設定の並びと中身は変えず、書き換える前に控えを残す。
 
 // agentTool は、1つのAIの設定の書き方。
 type agentTool struct {
 	id, name string
 	home     string // これがあれば、このAIを使っているとみなす
 	file     string
-	key      string // 設定の中で、フックを並べている場所。空なら、ファイル全体を mado が持つ
-	own      bool   // key の下に、名前を付けてまとめて置く形(Antigravity)
-	events   []hookOn
-	note     string
-	body     string // ファイルごと置くときの中身
-}
-
-type hookOn struct {
-	event, match string
-	quiet        bool // AIを待たせずに裏で動かす。対応していないAIでは無視される
-	flat         bool // matcher で分けない書き方
-}
-
-//go:embed agents/pi.ts
-var piExtension string
-
-var claudeEvents = []hookOn{
-	{event: "UserPromptSubmit"},
-	{event: "PreToolUse", match: "Bash|AskUserQuestion|ExitPlanMode|Agent|Task", quiet: true},
-	{event: "PostToolUse", quiet: true},
-	{event: "PermissionRequest"},
-	{event: "Stop"},
-	{event: "StopFailure"},
-	{event: "SessionEnd"},
+	path     []string // JSONの中で、MCPサーバーを並べている場所。空なら TOML
+	extra    object   // command と args のほかに書くもの
+	long     bool     // 道具の応答を1時間近く待つ。そう設定できるか、初めからそう決まっているAIだけ
 }
 
 var agentTools = []agentTool{
-	{id: "claude", name: "Claude Code", home: ".claude", file: ".claude/settings.json", key: "hooks", events: claudeEvents, note: "Cursor もこの設定を読みます"},
-	{id: "codex", name: "Codex", home: ".codex", file: ".codex/hooks.json", key: "hooks", events: []hookOn{{event: "UserPromptSubmit"}, {event: "PostToolUse", quiet: true}, {event: "PermissionRequest"}, {event: "Stop"}}, note: "Codex を開いて /hooks で許可すると、動き始めます"},
-	{id: "gemini", name: "Gemini CLI", home: ".gemini/settings.json", file: ".gemini/settings.json", key: "hooks", events: []hookOn{{event: "BeforeAgent"}, {event: "AfterTool", match: "*"}, {event: "AfterAgent"}, {event: "SessionEnd"}}},
-	{id: "antigravity", name: "Antigravity", home: ".gemini/antigravity", file: ".gemini/config/hooks.json", key: "mado", own: true, events: []hookOn{{event: "PreInvocation", flat: true}, {event: "PostToolUse", match: "*"}, {event: "Stop", flat: true}}},
-	{id: "grok", name: "Grok", home: ".grok", file: ".grok/hooks/mado.json", key: "hooks", events: append(claudeEvents[:len(claudeEvents):len(claudeEvents)], hookOn{event: "StopCancelled"})},
-	{id: "pi", name: "Pi", home: ".pi/agent", file: ".pi/agent/extensions/mado.ts", body: piExtension},
+	{id: "claude", name: "Claude Code", home: ".claude", file: ".claude.json", path: []string{"mcpServers"}, long: true},
+	{id: "codex", name: "Codex", home: ".codex", file: ".codex/config.toml", extra: object{{"tool_timeout_sec", rawJSON(longWait + 60)}}, long: true},
+	{id: "gemini", name: "Gemini CLI", home: ".gemini/settings.json", file: ".gemini/settings.json", path: []string{"mcpServers"}, extra: object{{"timeout", rawJSON((longWait + 60) * 1000)}}, long: true},
+	{id: "antigravity", name: "Antigravity", home: ".gemini/antigravity", file: ".gemini/config/mcp_config.json", path: []string{"mcpServers"}},
+	{id: "grok", name: "Grok", home: ".grok", file: ".grok/config.toml", extra: object{{"tool_timeout_sec", rawJSON(longWait + 60)}}, long: true},
+	{id: "pi", name: "Pi", home: ".pi/agent", file: ".pi/agent/mcp.json", path: []string{"mcpServers"}, extra: object{{"timeout", rawJSON(longWait + 60)}}, long: true},
+	{id: "cursor", name: "Cursor", home: ".cursor", file: ".cursor/mcp.json", path: []string{"mcpServers"}},
+	{id: "zcode", name: "ZCode", home: ".zcode/cli", file: ".zcode/cli/config.json", path: []string{"mcp", "servers"}, extra: object{{"type", rawJSON("stdio")}}},
 }
 
 // object は、キーの並びを保つJSONのオブジェクト。利用者の設定を書き換えるとき、触らない所を元のまま残すために使う。
@@ -136,78 +118,35 @@ func (o *object) set(key string, v json.RawMessage) {
 	}
 }
 
-func (t *agentTool) command(bin string) string {
-	return "'" + strings.ReplaceAll(bin, "'", `'\''`) + "' hook " + t.id
+func (t *agentTool) args() []string {
+	a := []string{"mcp", "-a", t.id}
+	if t.long {
+		a = append(a, "-t", fmt.Sprint(longWait))
+	}
+	return a
 }
 
-func (t *agentTool) entry(bin string, h hookOn) json.RawMessage {
-	run := object{{"type", rawJSON("command")}, {"command", rawJSON(t.command(bin) + " " + h.event)}, {"timeout", rawJSON(5)}}
-	if h.quiet && !t.own {
-		run.set("async", rawJSON(true))
-	}
-	if h.flat {
-		return rawJSON(run)
-	}
-	out := object{}
-	if h.match != "" {
-		out.set("matcher", rawJSON(h.match))
-	}
-	out.set("hooks", rawJSON([]json.RawMessage{rawJSON(run)}))
-	return rawJSON(out)
+func (t *agentTool) entry(bin string) object {
+	return append(object{{"command", rawJSON(bin)}, {"args", rawJSON(t.args())}}, t.extra...)
 }
 
-func ours(entry json.RawMessage) bool {
-	return bytes.Contains(entry, []byte("mado' hook ")) || bytes.Contains(entry, []byte(`mado\u0027 hook `))
-}
-
-// edit は、mado の行を外してから、on なら入れ直す。何度行っても同じ形になる。
+// edit は、mado の分を外してから、on なら入れ直す。何度行っても同じ形になる。
 func (t *agentTool) edit(src []byte, bin string, on bool) ([]byte, error) {
+	if t.path == nil {
+		return t.editTOML(src, bin, on), nil
+	}
 	root := object{}
 	if len(bytes.TrimSpace(src)) > 0 {
 		if err := json.Unmarshal(src, &root); err != nil {
 			return nil, err
 		}
 	}
-	hooks := object{}
-	if raw := root.get(t.key); raw != nil && !t.own {
-		if err := json.Unmarshal(raw, &hooks); err != nil {
-			return nil, err
-		}
-		for _, f := range append(object{}, hooks...) {
-			var list, left []json.RawMessage
-			if json.Unmarshal(f.val, &list) != nil {
-				continue
-			}
-			for _, e := range list {
-				if !ours(e) {
-					left = append(left, e)
-				}
-			}
-			if len(left) == 0 {
-				hooks.set(f.key, nil)
-			} else if len(left) < len(list) {
-				hooks.set(f.key, rawJSON(left))
-			}
-		}
-	}
+	var entry json.RawMessage
 	if on {
-		for _, h := range t.events {
-			var list []json.RawMessage
-			if raw := hooks.get(h.event); raw != nil {
-				if err := json.Unmarshal(raw, &list); err != nil {
-					return nil, err
-				}
-			}
-			hooks.set(h.event, rawJSON(append(list, t.entry(bin, h))))
-		}
+		entry = rawJSON(t.entry(bin))
 	}
-	if len(hooks) == 0 {
-		root.set(t.key, nil)
-	} else {
-		root.set(t.key, rawJSON(hooks))
-	}
-	if len(root) == 0 {
-		return nil, nil
+	if err := put(&root, append(slices.Clone(t.path), "mado"), entry); err != nil {
+		return nil, err
 	}
 	var b bytes.Buffer
 	if err := json.Indent(&b, rawJSON(root), "", "  "); err != nil {
@@ -217,14 +156,98 @@ func (t *agentTool) edit(src []byte, bin string, on bool) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
-func (t *agentTool) want(src []byte, bin string, on bool) ([]byte, error) {
-	if t.body == "" {
-		return t.edit(src, bin, on)
+// put は、入れ子の中の1か所だけを書き換える。v が nil なら消し、それで空になった入れ物も消す。
+func put(o *object, path []string, v json.RawMessage) error {
+	if len(path) == 1 {
+		o.set(path[0], v)
+		return nil
 	}
+	in := object{}
+	if raw := o.get(path[0]); raw != nil {
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return err
+		}
+	}
+	if err := put(&in, path[1:], v); err != nil {
+		return err
+	}
+	if len(in) == 0 {
+		o.set(path[0], nil)
+	} else {
+		o.set(path[0], rawJSON(in))
+	}
+	return nil
+}
+
+var tomlTable = regexp.MustCompile(`(?m)^[ \t]*\[`)
+
+func (t *agentTool) editTOML(src []byte, bin string, on bool) []byte {
+	head := []byte("[mcp_servers.mado]\n")
+	if i := bytes.Index(append([]byte("\n"), src...), append([]byte("\n"), head...)); i >= 0 {
+		end := len(src)
+		for _, m := range tomlTable.FindAllIndex(src[i+len(head):], -1) {
+			at := i + len(head) + m[0]
+			if !bytes.HasPrefix(src[at:], []byte("[mcp_servers.mado.")) { // 利用者が足した細かい指定も、mado の分
+				end = at
+				break
+			}
+		}
+		src = append(bytes.TrimRight(src[:i:i], "\n"), append([]byte("\n"), src[end:]...)...)
+	}
+	src = bytes.TrimLeft(src, "\n")
 	if !on {
-		return nil, nil
+		return src
 	}
-	return []byte(strings.ReplaceAll(t.body, "{{BIN}}", bin)), nil
+	b := bytes.NewBuffer(bytes.TrimRight(src, "\n"))
+	if b.Len() > 0 {
+		b.WriteString("\n\n")
+	}
+	b.Write(head)
+	for _, f := range t.entry(bin) { // 文字列と数と、その配列だけなので、JSONの書き方がそのままTOMLになる
+		fmt.Fprintf(b, "%s = %s\n", f.key, f.val)
+	}
+	return b.Bytes()
+}
+
+// has は、mado が登録されているかを返す。
+func (t *agentTool) has(src []byte) bool {
+	if t.path == nil {
+		return bytes.Contains(append([]byte("\n"), src...), []byte("\n[mcp_servers.mado]\n"))
+	}
+	for _, key := range append(slices.Clone(t.path), "mado") {
+		o := object{}
+		if json.Unmarshal(src, &o) != nil {
+			return false
+		}
+		if src = o.get(key); src == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// change は、設定を書き換える。Claude Code の設定は、動いている間も本人が書き続けるので、専用の命令に任せる。
+func (t *agentTool) change(file string, src []byte, bin string, on bool) error {
+	if t.id != "claude" {
+		next, err := t.edit(src, bin, on)
+		if err != nil || bytes.Equal(next, src) {
+			return err
+		}
+		return t.replace(file, src, next)
+	}
+	claude, err := exec.LookPath("claude")
+	if err != nil {
+		return errors.New("claude コマンドが見つかりません")
+	}
+	if t.has(src) {
+		if _, err := run(claude, "mcp", "remove", "--scope", "user", "mado"); err != nil {
+			return err
+		}
+	}
+	if on {
+		_, err = run(claude, append([]string{"mcp", "add", "--scope", "user", "mado", "--", bin}, t.args()...)...)
+	}
+	return err
 }
 
 func agents(home, bin, mode string, out io.Writer) error {
@@ -244,30 +267,26 @@ func agents(home, bin, mode string, out io.Writer) error {
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		have := ours(src) || t.body != "" && len(src) > 0
-		if mode != "" {
-			next, err := t.want(src, bin, mode == "on")
-			if err == nil && !bytes.Equal(next, src) {
-				err = replace(file, src, next)
-			}
-			if err != nil {
+		have := t.has(src)
+		if on := mode == "on"; mode != "" && (on || have) {
+			if err := t.change(file, src, bin, on); err != nil {
 				fmt.Fprintf(out, "✗ %s: %v (%s)\n", t.name, err, file)
 				bad++
 				continue
 			}
-			have = mode == "on"
+			have = on
 		}
-		state := "届きません"
+		state := "つながっていません"
 		if have {
-			state = "届きます"
-			if t.note != "" {
-				state += "。" + t.note
-			}
+			state = "つながっています"
 		}
 		fmt.Fprintf(out, "%-12s %s\n", t.name, state)
 	}
-	if mode == "" {
-		fmt.Fprintln(out, "\nmado agents on で、すべてのAIの様子が届くようになります。すでに開いている会話には、開き直してから効きます。")
+	switch mode {
+	case "on":
+		fmt.Fprintln(out, "\n新しく始める会話から使えます。")
+	case "":
+		fmt.Fprintf(out, "\nmado agents on で、すべてのAIにつなぎます。ほかのAIには、MCPサーバーとして %s mcp を登録してください。\n", bin)
 	}
 	if bad > 0 {
 		return fmt.Errorf("%d件を書き換えられませんでした", bad)
@@ -275,17 +294,11 @@ func agents(home, bin, mode string, out io.Writer) error {
 	return nil
 }
 
-func replace(file string, old, next []byte) error {
-	if next == nil {
-		if old == nil {
-			return nil
-		}
-		return os.Remove(file)
-	}
+func (t *agentTool) replace(file string, old, next []byte) error {
 	mode := fs.FileMode(0o600)
 	if info, err := os.Stat(file); err == nil {
 		mode = info.Mode().Perm()
-		if !ours(old) { // 最初に手を入れる前の形を残す
+		if !t.has(old) { // 最初に手を入れる前の形を残す
 			if err := os.WriteFile(file+".mado-"+time.Now().Format("20060102-150405"), old, mode); err != nil {
 				return err
 			}

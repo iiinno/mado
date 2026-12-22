@@ -44,7 +44,7 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
-        <!-- PCのAIからの知らせ。動いている間だけ、または設定でいつもつなぐ -->
+        <!-- PCのAIからの知らせ。AIを使っている間だけ、または設定でいつもつなぐ -->
         <service android:name=".Watch" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="利用者のPCで動くAIの、終了と質問の知らせを受け取る" />
         </service>

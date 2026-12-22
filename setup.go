@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -70,7 +71,7 @@ func run(name string, args ...string) (string, error) {
 }
 
 // setUp は何度実行しても同じ状態になる。止まったときは、次にすることを1つだけ示す。
-func setUp(dir string, c *Config) error {
+func setUp(dir string, c *Config, home string) error {
 	done := func(text string) { fmt.Println("✓ " + text) }
 
 	if _, err := exec.LookPath("tailscale"); err != nil {
@@ -110,6 +111,12 @@ func setUp(dir string, c *Config) error {
 
 	if err := command(dir); err != nil {
 		return err
+	}
+	var told bytes.Buffer
+	if err := agents(home, filepath.Join(dir, "bin", "mado"), "on", &told); err != nil { // AIにつながらなくても、ファイルは見られる
+		fmt.Printf("- つなげなかったAIがあります。直してから mado agents on を実行してください\n%s", told.String())
+	} else {
+		done("AIから使えます(外すときは mado agents off)")
 	}
 	fmt.Printf("\nスマホのTailscaleをオンにして、これを読み取ってください。\n\n%s\n  https://%s\n\n", qrText("https://"+host), host)
 	if _, err := os.Stat(filepath.Join(dir, "dist", "mado.apk")); err == nil {

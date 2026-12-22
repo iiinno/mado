@@ -390,7 +390,7 @@ input[type=search]::placeholder { color: var(--text-2); opacity: 1; } input[type
 .mini u { height: 14px; border-radius: 4px; background: var(--raised); } .mini u:nth-child(1) { width: 60%; height: 8px; background: var(--text); } .mini u:nth-child(2) { height: 32px; border-radius: 10px; background: var(--pc); } .mini u:last-child { position: absolute; inset: auto var(--s-8) var(--s-8); height: 16px; border-radius: 8px; background: var(--action); }
 .sample { flex: 1 1 100%; margin: 0; padding: var(--s-12) var(--s-16); border-radius: var(--r-12); background: var(--page); font-size: calc(1rem * var(--zoom, 1)); line-height: 1.85; }
 .step { display: flex; align-items: center; } .step em { min-width: 3.4em; text-align: center; font-size: var(--t-16); font-variant-numeric: tabular-nums; } .step button { width: 48px; height: 48px; border-radius: 24px; background: var(--action-soft); color: var(--on-soft); font-weight: 700; font-size: var(--t-20); line-height: 1; transition: border-radius var(--fast); } .step button:active { border-radius: var(--r-12); }
-/* トップ画面。種類の切り替えとフォルダを最初に置き、その下にAIの様子とできたものを続ける */
+/* トップ画面。種類の切り替えとフォルダを最初に置き、その下にAIから届いたものとできたものを続ける */
 .sky { height: var(--s-16); }
 .top { display: flex; align-items: baseline; gap: var(--s-12); margin: 0; padding: var(--s-24) calc(var(--edge) + var(--s-4)) var(--s-12); font-size: var(--t-20); font-weight: 700; line-height: 1.4; } .top small { font-size: var(--t-14); font-weight: 600; color: var(--text-2); }
 .tips:not(:empty) { padding-top: var(--s-12); } .tips .gap:last-child { display: none; }
@@ -401,13 +401,12 @@ input[type=search]::placeholder { color: var(--text-2); opacity: 1; } input[type
 .work b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.4; } .work small { display: block; font-size: var(--t-14); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; } .work i, .row i { font-style: normal; }
 .work p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin: 0; padding: 0 20px; font-size: var(--t-14); line-height: 1.7; color: var(--text-2); translate: 0 calc(-1 * var(--s-4)); } .work:has(p) { padding-bottom: calc(var(--s-12) + var(--s-12)); }
 
-/* AIの様子と質問 */
-.k-run, .k-show { --shape: var(--pc); --ink: var(--on-pc); } .k-wait, .k-ask, .k-start { --shape: var(--tc); --ink: var(--on-tc); } .k-done { --shape: var(--action-soft); --ink: var(--on-soft); } .k-warn, .k-stop { --shape: var(--ec); --ink: var(--on-ec); }
-.k-run .sh { animation: turn 14s linear infinite; }
+/* AIから届いたもの */
+.k-show { --shape: var(--pc); --ink: var(--on-pc); } .k-ask, .k-start { --shape: var(--tc); --ink: var(--on-tc); } .k-done { --shape: var(--action-soft); --ink: var(--on-soft); } .k-warn, .k-stop { --shape: var(--ec); --ink: var(--on-ec); }
 .ai.is-wait small { color: var(--text); font-weight: 600; }
 .call::before { background: var(--tc); } .call > span { color: var(--on-tc); } .call .ic { --shape: var(--on-tc); --ink: var(--tc); width: 72px; height: 72px; } .call { min-height: 144px; }
 .hero h1.ask { font-size: var(--t-24); -webkit-line-clamp: 8; line-height: 1.45; } .hero .meta:first-child { margin: 0 0 var(--s-8); }
-.state { display: flex; align-items: center; gap: var(--s-12); padding: var(--s-16); border-radius: var(--r-20); background: var(--raised); } .state p { margin: 0; font-weight: 600; line-height: 1.5; } .state.is-wait { background: var(--tc); color: var(--on-tc); }
+.state { display: flex; align-items: center; gap: var(--s-12); padding: var(--s-16); border-radius: var(--r-20); background: var(--raised); } .state p { margin: 0; font-weight: 600; line-height: 1.5; }
 .say { margin: var(--s-12) var(--s-4) 0; white-space: pre-wrap; line-height: 1.75; }
 .btn svg { margin-right: var(--s-8); } .btn.wide { width: 100%; margin-top: var(--s-12); } .btn.soft { background: var(--action-soft); color: var(--on-soft); } .btn:disabled { background: var(--surface); color: var(--text-2); cursor: default; }
 .duo { display: flex; gap: var(--s-8); margin-top: var(--s-12); } .duo .btn { flex: 1; padding: 0 var(--s-12); }

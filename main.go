@@ -126,62 +126,55 @@ func serve(dir string, c *Config, home string) error {
 	return srv.ListenAndServe()
 }
 
-func show(md bool, label, u string) {
-	if md {
-		u = "[" + strings.NewReplacer("[", `\[`, "]", `\]`).Replace(label) + "](" + strings.NewReplacer("(", "%28", ")", "%29").Replace(u) + ")"
-	}
-	fmt.Println(u)
-}
-
-// link は、開けないファイルのURLを出さない。AIが貼ったリンクを押してから断られるのを防ぐ。
-func link(dir string, c *Config, home string, args []string) error {
-	fs := flag.NewFlagSet("link", flag.ExitOnError)
-	md := fs.Bool("m", false, "[ファイル名](URL) の形で表示する")
-	_ = fs.Parse(args)
+// phoneLinks は、開けないファイルのURLを出さない。AIが貼ったリンクを押してから断られるのを防ぐ。
+func phoneLinks(dir string, c *Config, home string, paths []string, md bool) (out []string, bad error) {
 	host, err := publicHost(context.Background(), c.Port)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	fence, names, bad := newFence(dir, c, home), Names{home, c.Projects}, 0
+	fence, names := newFence(dir, c, home), Names{home, c.Projects}
 	servers := newServers(fence, nil, "", listening)
-	for _, p := range fs.Args() {
-		if port, rest, ok := splitLocal(p); ok {
-			if _, err := servers.find(port); err != nil {
-				log.Printf("%s: %v", p, err)
-				bad++
-			} else {
-				show(*md, "localhost:"+strconv.Itoa(port), "https://"+host+localLink(port, rest))
-			}
+	for _, p := range paths {
+		label, u, err := linkTo(p, fence, names, servers)
+		if err != nil {
+			bad = errors.Join(bad, fmt.Errorf("%s: %w", p, err))
 			continue
 		}
-		abs, err := filepath.Abs(p)
-		if err != nil {
-			return err
+		u = "https://" + host + u
+		if md {
+			u = "[" + strings.NewReplacer("[", `\[`, "]", `\]`).Replace(label) + "](" + strings.NewReplacer("(", "%28", ")", "%29").Replace(u) + ")"
 		}
-		line := 0
-		n, err := fence.Resolve(abs)
-		if m := lineTail.FindStringSubmatch(abs); err != nil && m != nil {
-			line, _ = strconv.Atoi(m[1])
-			n, err = fence.Resolve(strings.TrimSuffix(abs, m[0]))
-		}
-		if errors.Is(err, os.ErrNotExist) {
-			err = errors.New("見つかりません")
-		}
-		if err != nil {
-			log.Printf("%s: %v", p, err)
-			bad++
-			continue
-		}
-		label := filepath.Base(n.path)
-		if line > 0 {
-			label += ":" + strconv.Itoa(line)
-		}
-		show(*md, label, "https://"+host+names.URL(n.path, line))
+		out = append(out, u)
 	}
-	if bad > 0 {
-		return fmt.Errorf("%d件は開けません", bad)
+	return out, bad
+}
+
+func linkTo(p string, fence *Fence, names Names, servers *Servers) (label, u string, err error) {
+	if port, rest, ok := splitLocal(p); ok {
+		_, err := servers.find(port)
+		return "localhost:" + strconv.Itoa(port), localLink(port, rest), err
 	}
-	return nil
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return "", "", err
+	}
+	line := 0
+	n, err := fence.Resolve(abs)
+	if m := lineTail.FindStringSubmatch(abs); err != nil && m != nil {
+		line, _ = strconv.Atoi(m[1])
+		n, err = fence.Resolve(strings.TrimSuffix(abs, m[0]))
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		err = errors.New("見つかりません")
+	}
+	if err != nil {
+		return "", "", err
+	}
+	label = filepath.Base(n.path)
+	if line > 0 {
+		label += ":" + strconv.Itoa(line)
+	}
+	return label, names.URL(n.path, line), nil
 }
 
 func main() {
@@ -192,12 +185,8 @@ func main() {
   mado link <パス>…      スマホで開けるURLを表示する。main.go:42 のように行も指せる
   mado link http://localhost:5173/…  動いている開発サーバーを、スマホで開くURLを表示する
   mado link -m <パス>…   [ファイル名](URL) の形で表示する。チャットに貼るとき用
-  mado ask "質問" <パス>…  案をスマホに並べ、選ばれた答えを表示する。-o はい -o いいえ のように文でも並べられる
-  mado wait <番号>       まだ届いていない答えを、続けて待つ
-  mado show "ひとこと" <パス>…  できたものをスマホに知らせる
-  mado data <HTML>       HTMLがスマホで残した中身(localStorage と mado.send)を表示する
-  mado agents            このPCのAIと、様子がスマホに届くかを表示する。on で届くようにし、off で元に戻す
-  mado hook <AIの名前>   AIのフックから呼ばれ、標準入力のJSONを受け取る
+  mado agents            このPCのAIと、madoにつながっているかを表示する。on でつなぎ、off で外す
+  mado mcp               AIのアプリから呼ばれ、標準入出力で道具を渡す(MCP)
   mado setup             このPCで使えるようにして、スマホで読み取るQRコードを出す
   mado serve             サーバーを動かす`)
 	}
@@ -228,42 +217,26 @@ func main() {
 	case "serve":
 		log.Fatal(serve(*dir, c, home))
 	case "link":
-		if err := link(*dir, c, home, flag.Args()[1:]); err != nil {
-			log.Fatal(err)
-		}
-	case "hook": // 会話を止めないよう、つながらないときも黙って終わる
-		if pc, err := newPC(*dir, c); err == nil {
-			hook(pc, flag.Args()[1:], os.Stdin, os.Stdout)
-		}
-	case "ask", "show", "wait":
-		pc, err := newPC(*dir, c)
-		if err == nil && flag.Arg(0) == "wait" {
-			err = waitAnswer(pc, flag.Arg(1), askWait, os.Stdout)
-		} else if err == nil {
-			err = ask(pc, flag.Args()[1:], flag.Arg(0) == "ask", os.Stdout)
+		fs := flag.NewFlagSet("link", flag.ExitOnError)
+		md := fs.Bool("m", false, "[ファイル名](URL) の形で表示する")
+		_ = fs.Parse(flag.Args()[1:])
+		out, err := phoneLinks(*dir, c, home, fs.Args(), *md)
+		for _, u := range out {
+			fmt.Println(u)
 		}
 		if err != nil {
 			log.Fatal(err)
 		}
-	case "data":
-		abs, err := filepath.Abs(flag.Arg(1))
-		var v any
-		if err == nil {
-			v, err = dataOf(&Keeper{dir: filepath.Join(*dir, "data", "kept")}, abs)
-		}
-		if err != nil {
+	case "mcp":
+		if err := runMCP(*dir, c, home, flag.Args()[1:]); err != nil {
 			log.Fatal(err)
 		}
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(v)
 	case "agents":
 		if err := agents(home, filepath.Join(*dir, "bin", "mado"), flag.Arg(1), os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 	case "setup":
-		if err := setUp(*dir, c); err != nil {
+		if err := setUp(*dir, c, home); err != nil {
 			log.Fatal("\n✗ " + err.Error())
 		}
 	default:
