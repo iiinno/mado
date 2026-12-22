@@ -147,13 +147,13 @@ func TestGoTranslations(t *testing.T) {
 
 func TestLanguageDetection(t *testing.T) {
 	for h, want := range map[string]bool{
-		"":                         false,
-		"en-US,en;q=0.9":           false,
-		"en-US,en;q=0.9,ja;q=0.8":  false,
-		"ja":                       true,
+		"":                           false,
+		"en-US,en;q=0.9":             false,
+		"en-US,en;q=0.9,ja;q=0.8":    false,
+		"ja":                         true,
 		"ja-JP,ja;q=0.9,en-US;q=0.8": true,
-		"en-US;q=0.8, ja;q=0.9":    true,
-		"fr-FR,fr;q=0.9":           false,
+		"en-US;q=0.8, ja;q=0.9":      true,
+		"fr-FR,fr;q=0.9":             false,
 	} {
 		if got := isJaHeader(h); got != want {
 			t.Errorf("isJaHeader(%q) = %v, 期待 %v", h, got, want)

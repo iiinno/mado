@@ -89,7 +89,7 @@ func (s *Server) list(n *Node) (entries []Hit, hidden int, err error) {
 	}
 	entries = make([]Hit, 0, len(items))
 	for _, it := range items {
-		full := n.path + "/" + it.Name()
+		full := in(n.path, it.Name())
 		var info fs.FileInfo
 		var err error
 		if it.Type()&fs.ModeSymlink != 0 {
@@ -184,7 +184,7 @@ func (s *Server) buildDoc(n *Node, source, ja bool) (*Doc, error) {
 			if d.Note = note; page != nil {
 				src, _ := os.ReadFile(page.real)
 				t := s.openSite(page.path, s.viewScope(page.path), s.token(page.path), src)
-				d.View, d.Site = s.viewURL(page), t.token+escape(t.root)
+				d.View, d.Site = s.viewURL(page), t.token+escape(slash(t.root))
 			}
 			return d, nil
 		}
@@ -211,7 +211,7 @@ func (s *Server) buildDoc(n *Node, source, ja bool) (*Doc, error) {
 	switch {
 	case d.Kind == KMd && !source:
 		snap := s.index.Current()
-		d.HTML, d.TOC, err = renderMarkdown([]byte(src), links{names: s.names, dir: filepath.Dir(n.path), ja: ja,
+		d.HTML, d.TOC, err = renderMarkdown([]byte(src), links{names: s.names, dir: dirOf(n.path), ja: ja,
 			note: func(t string) string { return snap.FindNote(t, n.path) },
 			exist: func(p string) (Kind, bool) {
 				if t, err := s.fence.Resolve(p); err != nil {

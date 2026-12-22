@@ -1,0 +1,79 @@
+#!/bin/bash
+# macOSとWindowsで、配布物の導入から、閲覧・開発サーバー・更新・撤去までを通す。GitHub Actions が、使い捨てのPCで実行する。
+# 利用者の設定を書き換えるので、手元のPCでは実行しない。
+set -euo pipefail
+[ "${CI:-}" = true ] || { echo "使い捨ての環境でだけ実行します" >&2; exit 1; }
+cd "$(dirname "$0")/.."
+export LC_ALL=en_US.UTF-8
+win=; exe=
+case "$(uname -s)" in MINGW* | MSYS*) win=1 exe=.exe ;; esac
+arch=$(go env GOARCH)
+ok() { echo "ok   $*"; }
+die() { echo "FAIL $*" >&2; echo "--- mado.log" >&2; cat "$dir/data/mado.log" >&2 || true; exit 1; }
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+
+if [ $win ]; then
+  home=$(cygpath -m "$USERPROFILE") dir=$(cygpath -u "$LOCALAPPDATA")/mado
+  mkdir -p "/c/Program Files/Tailscale"; go build -o "/c/Program Files/Tailscale/tailscale.exe" ./ci/tailscale
+  install() { powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -Raw -Encoding UTF8 docs/install.ps1 | iex"; }
+else
+  home=$HOME dir=$HOME/.local/share/mado
+  sudo mkdir -p /usr/local/bin; go build -o /tmp/tailscale ./ci/tailscale; sudo mv /tmp/tailscale /usr/local/bin/
+  install() { sh docs/install.sh; }
+fi
+url=http://127.0.0.1:4600 mado=$dir/bin/mado$exe
+enc() { node -p 'encodeURIComponent(process.argv[1])' "$1"; }
+doc() { echo "$url/api/doc?p=$(enc "$1")"; }
+
+app="$home/Projects/試し がぎ"
+mkdir -p "$app/src" "$home/.codex" "$home/Projects/site"
+echo '# 見出し' > "$app/README.md"; echo 'package main' > "$app/src/main.go"; echo KEY=1 > "$app/.env"
+echo '<!doctype html><title>x</title><body style="background:#c00"><h1>hi</h1>' > "$home/Projects/site/index.html"
+echo '{"scripts":{"dev":"node s.js"}}' > "$app/package.json"
+echo 'require("http").createServer((q,r)=>{r.setHeader("content-type","text/html");r.end("<title>demo</title>")}).listen(5173,"127.0.0.1")' > "$app/s.js"
+
+(cd dist/release && python3 -m http.server 4999 --bind 127.0.0.1 >/dev/null 2>&1) & web=$!
+trap 'kill $web 2>/dev/null || true' EXIT
+sleep 2; export MADO_FROM=http://127.0.0.1:4999
+install || die "導入"
+"$mado" version; ok "導入"
+
+[ "$(code $url/)" = 200 ] || die "画面"
+[ "$(code "$(doc "$app/README.md")")" = 200 ] || die "日本語のフォルダ"
+for p in "$app/.env" "$app/.ENV" "$home/.codex/config.toml" "$home/Library/LaunchAgents/jp.mado.plist" "$home/library/LaunchAgents/jp.mado.plist" "$home/AppData/Local/mado/data/key" "$home/APPDATA/Local/mado/data/key" "$home/.local/share/mado/data/key"; do
+  c=$(code "$(doc "$p")"); [ "$c" = 403 ] || [ "$c" = 404 ] || die "見えてはいけないもの ($c): $p"
+done
+[ "$(code -H 'X-Forwarded-For: 100.64.0.2' $url/)" = 200 ] || die "自分のスマホ"
+[ "$(code -H 'X-Forwarded-For: 100.64.0.3' $url/)" = 403 ] || die "ほかの人のスマホ"
+ok "見せる範囲"
+
+curl -s "$url/api/search?q=$(enc 試し)" | grep -q README || curl -s "$url/api/search?q=$(enc がぎ)" | grep -q "$(printf 試し)" || die "検索"
+link=$(cd "$app" && "$mado" link -m src/main.go:1 README.md) || die "link"; echo "$link"
+raw=$(echo "$link" | sed -n 's/.*(https:\/\/[^/]*\(.*\))$/\1/p' | tail -1)
+[ "$(code "$url$raw")" = 200 ] || die "リンク先 $raw"
+ok "検索とリンク"
+
+"$mado" link http://localhost:5173/ 2>/dev/null && die "動いていないサーバーのリンク"
+run() { curl -s -X POST -H 'X-Mado: 1' -H 'Content-Type: application/json' -d "{\"Dir\":\"$app\",\"Name\":\"dev\",\"Stop\":$1}" $url/api/run; }
+run false
+for _ in $(seq 40); do curl -s "$url/api/run?dir=$(enc "$app")&name=dev" | grep -q '"port":5173' && break; sleep 1; done
+curl -s "$url/api/run?dir=$(enc "$app")&name=dev" | tee /dev/stderr | grep -q '"port":5173' || die "開発サーバーを見つける"
+"$mado" link http://localhost:5173/ || die "開発サーバーのリンク"
+curl -s "$(doc "$app")" | grep -q '"title":"demo"' || { sleep 3; curl -s "$(doc "$app")" | tee /dev/stderr | grep -q '"title":"demo"'; } || die "フォルダの画面"
+run true; [ "$(code http://127.0.0.1:5173/)" = 000 ] || die "止める"
+ok "開発サーバー"
+
+[ "$(code "$url/thumb?p=$(enc "$home/Projects/site/index.html")")" = 200 ] || die "HTMLの見本の絵"
+ok "HTMLの見本の絵"
+
+grep -q mcp_servers.mado "$home/.codex/config.toml" || die "AIへの登録"
+sleep 1000 | "$mado" mcp & mcp=$!
+sleep 1; install || die "動いている間の更新"
+[ "$(code $url/)" = 200 ] || die "更新の後"
+kill $mcp 2>/dev/null || true
+ok "更新"
+
+"$mado" remove || die "撤去"
+sleep 3; [ "$(code $url/)" = 000 ] || die "撤去の後も動いている"
+grep -q mado "$home/.codex/config.toml" && die "AIへの登録が残っている"
+ok "撤去"

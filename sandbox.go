@@ -46,8 +46,8 @@ func (s *Server) sign(scope string) string {
 
 // viewScope は、HTMLが部品として読める範囲を決める。
 func (s *Server) viewScope(file string) string {
-	dir := filepath.Dir(file)
-	for d := dir; !s.fence.isRoot(d) && d != "/"; d = filepath.Dir(d) {
+	dir := dirOf(file)
+	for d := dir; !s.fence.isRoot(d) && !isTop(d); d = dirOf(d) {
 		if _, err := os.Lstat(d + "/.git"); err == nil {
 			return d
 		}
@@ -59,7 +59,7 @@ func (s *Server) viewScope(file string) string {
 	for _, base := range append([]string{s.names.projects}, s.fence.hidden...) {
 		if rest, ok := under(base, dir); ok && base != "" && rest != "" {
 			first, _, _ := strings.Cut(rest, "/")
-			return base + "/" + first
+			return in(base, first)
 		}
 	}
 	return s.topIndex(dir)
@@ -70,7 +70,7 @@ func (s *Server) token(file string) string {
 	return "/view/" + s.sign(scope) + "." + b64.EncodeToString([]byte(scope))
 }
 
-func (s *Server) viewURL(n *Node) string { return s.token(n.path) + escape(n.path) }
+func (s *Server) viewURL(n *Node) string { return s.token(n.path) + escape(slash(n.path)) }
 
 // readToken は、署名を確かめてから、URLに入っている範囲を取り出す。
 func (s *Server) readToken(path string) (token, scope, rest string, ok bool) {
@@ -78,7 +78,7 @@ func (s *Server) readToken(path string) (token, scope, rest string, ok bool) {
 	sig, enc, _ := strings.Cut(token, ".")
 	raw, err := b64.DecodeString(enc)
 	scope = string(raw)
-	return "/view/" + token, scope, "/" + rest, err == nil && hmac.Equal([]byte(sig), []byte(s.sign(scope)))
+	return "/view/" + token, scope, unslash("/" + rest), err == nil && hmac.Equal([]byte(sig), []byte(s.sign(scope)))
 }
 
 func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +112,7 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 			fail(w, r, fs.ErrNotExist)
 			return
 		}
-		http.Redirect(w, r, token+escape(n.path)+"/", http.StatusTemporaryRedirect)
+		http.Redirect(w, r, token+escape(slash(n.path))+"/", http.StatusTemporaryRedirect)
 		return
 	}
 	s.parts.used(scope, n)

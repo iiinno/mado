@@ -1,5 +1,5 @@
 # make deploy で、テスト・ビルド・再起動までを行う。make apk は Android アプリを dist/mado.apk に作る
-.PHONY: build test deploy install apk release
+.PHONY: build test deploy install apk release packages
 
 # 版は、いちばん新しい v0.1.0 のようなタグから決める。タグの後のコミットは、0.1.0+3 のように数を付ける
 TAG := $(shell git describe --tags --long --match 'v*' 2>/dev/null || echo v0.0.1-0-x)
@@ -11,6 +11,7 @@ build:
 	$(GO) -o bin/mado .
 test:
 	go vet . && go test .
+	GOOS=darwin go vet . && GOOS=windows go vet . ./launcher
 deploy: test build
 	systemctl --user restart mado
 install: build
@@ -48,11 +49,18 @@ apk: $(AAR) data/android.jks
 	@if unzip -p dist/mado.apk | grep -aqF "$(HOME)"; then echo "APKに $(HOME) が残っています"; exit 1; fi
 
 # 配布物。展開したフォルダの bin/mado setup だけで使えるように、アプリも一緒に入れる
-release: test apk
-	for arch in amd64 arm64; do \
-		out=dist/release/$$arch/mado; mkdir -p $$out/bin $$out/dist && \
-		GOOS=linux GOARCH=$$arch $(GO) -o $$out/bin/mado . && \
-		cp dist/mado.apk dist/version $$out/dist/ && cp LICENSE THIRD_PARTY.md README.md README.en.md $$out/ && \
-		tar -C dist/release/$$arch --owner=0 --group=0 -czf dist/release/mado-linux-$$arch.tar.gz mado || exit 1; \
+release: test apk packages
+TARGETS ?= linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 windows-arm64
+packages:
+	rm -rf dist/release && mkdir -p dist/release
+	for t in $(TARGETS); do \
+		os=$${t%-*}; export GOOS=$$os GOARCH=$${t#*-}; out=dist/release/$$t/mado; mkdir -p $$out/bin $$out/dist && \
+		cp LICENSE THIRD_PARTY.md README.md README.en.md $$out/ && { cp dist/mado.apk dist/version $$out/dist/ 2>/dev/null || test -n "$(NOAPK)"; } && \
+		if [ $$os = windows ]; then \
+			$(GO) -o $$out/bin/mado.exe . && $(GO) -ldflags "-s -w -H windowsgui" -o $$out/bin/mado-serve.exe ./launcher && \
+			(cd dist/release/$$t && python3 -m zipfile -c ../mado-$$t.zip mado); \
+		else \
+			$(GO) -o $$out/bin/mado . && tar -C dist/release/$$t --owner=0 --group=0 -czf dist/release/mado-$$t.tar.gz mado; \
+		fi || exit 1; \
 	done
-	cd dist/release && sha256sum mado-linux-*.tar.gz > SHA256SUMS && cat SHA256SUMS
+	cd dist/release && sha256sum mado-*.tar.gz mado-*.zip > SHA256SUMS && cat SHA256SUMS

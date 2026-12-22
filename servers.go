@@ -2,26 +2,20 @@ package main
 
 import (
 	"bytes"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"html"
 	"io"
-	"io/fs"
 	"log"
 	"maps"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -37,94 +31,16 @@ type Port struct {
 	Unit string `json:"unit,omitempty"` // mado が動かしたものなら、その名前
 }
 
-const portsSocket = "mado-ports.sock"
-
-var runUnit = regexp.MustCompile(runPrefix + `[0-9a-f]+\.service`)
-
-// listening は、自分が起動したプロセスの待ち受けを調べる。
-func listening() ([]Port, error) {
-	uid := strconv.Itoa(os.Getuid())
-	found := map[string]netip.AddrPort{}
-	for _, f := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
-		b, err := os.ReadFile(f)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		for line := range strings.Lines(string(b)) {
-			c := strings.Fields(line)
-			if len(c) < 10 || c[3] != "0A" || c[7] != uid {
-				continue
-			}
-			if a, ok := parseAddr(c[1]); ok {
-				found["socket:["+c[9]+"]"] = a
-			}
-		}
+// connectable は、すべてのアドレスで待つものを、PCの中からつなぐ先に直す。
+func connectable(a netip.AddrPort) netip.AddrPort {
+	at := a.Addr().Unmap()
+	switch at {
+	case netip.IPv4Unspecified():
+		at = netip.MustParseAddr("127.0.0.1")
+	case netip.IPv6Unspecified():
+		at = netip.IPv6Loopback()
 	}
-	var out []Port
-	procs, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range procs {
-		if _, err := strconv.Atoi(p.Name()); err != nil || len(found) == 0 {
-			continue
-		}
-		dir := "/proc/" + p.Name()
-		fds, err := os.ReadDir(dir + "/fd")
-		if err != nil {
-			continue // ほかの人のプロセスか、調べている間に終わったもの
-		}
-		for _, fd := range fds {
-			name, _ := os.Readlink(dir + "/fd/" + fd.Name())
-			a, ok := found[name]
-			if !ok {
-				continue
-			}
-			delete(found, name)
-			if cwd, err := os.Readlink(dir + "/cwd"); err == nil {
-				group, _ := os.ReadFile(dir + "/cgroup")
-				out = append(out, Port{Port: int(a.Port()), Addr: a.String(), Dir: cwd, ID: name, Unit: string(runUnit.Find(group))})
-			}
-		}
-	}
-	slices.SortFunc(out, func(a, b Port) int { return a.Port - b.Port })
-	return out, nil
-}
-
-// parseAddr は /proc/net/tcp の「0100007F:1435」を読む。すべてのアドレスで待つものには、PCの中からつなぐ。
-func parseAddr(s string) (netip.AddrPort, bool) {
-	host, port, _ := strings.Cut(s, ":")
-	b, err := hex.DecodeString(host)
-	n, err2 := strconv.ParseUint(port, 16, 16)
-	if err != nil || err2 != nil || len(b)%4 != 0 {
-		return netip.AddrPort{}, false
-	}
-	for i := 0; i < len(b); i += 4 {
-		binary.NativeEndian.PutUint32(b[i:], binary.BigEndian.Uint32(b[i:]))
-	}
-	a, ok := netip.AddrFromSlice(b)
-	switch a = a.Unmap(); {
-	case a == netip.IPv4Unspecified():
-		a = netip.MustParseAddr("127.0.0.1")
-	case a == netip.IPv6Unspecified():
-		a = netip.IPv6Loopback()
-	}
-	return netip.AddrPortFrom(a, uint16(n)), ok
-}
-
-// askPorts は、待ち受けの一覧を mado-ports に頼む。サーバー本体は、ほかのプロセスを調べられないように閉じ込めてある。
-func askPorts() ([]Port, error) {
-	c, err := net.DialTimeout("unix", filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), portsSocket), time.Second)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
-		return listening()
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer c.Close()
-	c.SetDeadline(time.Now().Add(3 * time.Second))
-	var out []Port
-	return out, json.NewDecoder(c).Decode(&out)
+	return netip.AddrPortFrom(at, a.Port())
 }
 
 // Live は、画面に出す開発サーバー。
@@ -327,7 +243,7 @@ func (v *Servers) List(wait time.Duration) []Live {
 	out := []Live{}
 	for _, p := range ports {
 		if g := v.pages[p.Port]; g.html {
-			out = append(out, Live{Port: p.Port, Dir: p.Dir, Title: g.title, Own: ownScript(p)})
+			out = append(out, Live{Port: p.Port, Dir: v.fence.named(p.Dir), Title: g.title, Own: ownScript(p)})
 		}
 	}
 	return out

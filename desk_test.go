@@ -53,7 +53,7 @@ func TestMCP(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m := &mcp{pc: pc, talk: strconv.Itoa(wait), dir: home + "/p", wait: wait, keep: s.keep, out: out, calls: map[string]context.CancelFunc{},
+		m := &mcp{named: s.fence.named, pc: pc, talk: strconv.Itoa(wait), dir: home + "/p", wait: wait, keep: s.keep, out: out, calls: map[string]context.CancelFunc{},
 			links: func(p []string) ([]string, error) { return p, nil }}
 		ended := make(chan error)
 		go func() { ended <- m.listen(in); out.Close() }()
@@ -262,7 +262,7 @@ func TestAgentSettings(t *testing.T) {
 		t.Errorf("後ろの設定まで変えた: %q", off)
 	}
 
-	home := t.TempDir()
+	home := tempDir(t)
 	write(t, home+"/.gemini/settings.json", json1)
 	write(t, home+"/.grok/config.toml", toml)
 	write(t, home+"/.pi/agent/x", "")

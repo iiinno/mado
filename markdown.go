@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -249,7 +250,7 @@ func (r noteResolver) ResolveWikilink(n *wikilink.Node) ([]byte, error) {
 	dest := ""
 	if len(n.Target) > 0 {
 		if p := r.find(string(n.Target)); p != "" {
-			dest = (&url.URL{Path: p}).EscapedPath()
+			dest = (&url.URL{Path: slash(p)}).EscapedPath()
 		}
 	}
 	if len(n.Fragment) > 0 {
@@ -270,6 +271,11 @@ var sanitizer = func() *bluemonday.Policy {
 	p.AllowAttrs("id").Matching(regexp.MustCompile(`^\S+$`)).Globally()
 	p.AllowDataURIImages()
 	p.AllowURLSchemes("http", "https", "mailto", "file", "data")
+	if runtime.GOOS == "windows" { // C:/Users/… は、c という種類のURLに見える。localTarget がファイルとして読む
+		for c := 'a'; c <= 'z'; c++ {
+			p.AllowURLSchemes(string(c))
+		}
+	}
 	p.AllowElements("details", "summary", "figure", "figcaption", "mark", "kbd", "picture", "input", "section")
 	p.AllowAttrs("open").OnElements("details")
 	p.AllowAttrs("type").Matching(regexp.MustCompile(`^checkbox$`)).OnElements("input")
@@ -283,19 +289,24 @@ var lineSuffix = regexp.MustCompile(`:(\d+)(?::\d+)?$`)
 
 // localTarget は文書内のリンク先を絶対パスと行番号に直す。外部URLなら ok が false。
 func localTarget(ref, dir string) (path, frag string, ok bool) {
+	if runtime.GOOS == "windows" {
+		if p, err := url.PathUnescape(ref); err == nil && drive.MatchString("/"+filepath.ToSlash(p)) {
+			ref = "file://" + (&url.URL{Path: "/" + filepath.ToSlash(p)}).EscapedPath()
+		}
+	}
 	u, err := url.Parse(ref)
 	if err != nil || (u.Scheme != "" && u.Scheme != "file") || u.Host != "" || u.Path == "" {
 		return "", "", false
 	}
-	path, frag = u.Path, u.Fragment
+	path, frag = unslash(u.Path), u.Fragment
 	if m := lineSuffix.FindStringSubmatch(path); m != nil {
 		path = strings.TrimSuffix(path, m[0])
 		frag = "L" + m[1]
 	}
-	if !strings.HasPrefix(path, "/") {
-		path = filepath.Join(dir, path)
+	if !filepath.IsAbs(path) {
+		path = in(dir, path)
 	}
-	return filepath.Clean(path), frag, true
+	return clean(path), frag, true
 }
 
 // links は文書の中の名前やパスを、実在するファイルに結び付ける。
@@ -309,10 +320,11 @@ type links struct {
 }
 
 // 「web/app.js」「main.go:42」のように、パスかファイル名と読める語だけを調べる
-var pathLike = regexp.MustCompile(`^(~?/|\.{0,2}/)?[\p{L}\p{N}_.@+-]+(/[\p{L}\p{N}_.@+-]+)*/?(:\d+){0,2}$`)
+var pathLike = regexp.MustCompile(`^(~?/|\.{0,2}/|[A-Za-z]:/)?[\p{L}\p{N}_.@+-]+(/[\p{L}\p{N}_.@+-]+)*/?(:\d+){0,2}$`)
 
 // locate は、文書のフォルダから上へたどりながらパスを探す。リポジトリの根から書いたパスも見つかる。
 func (l *links) locate(text string) (path, frag string) {
+	text = filepath.ToSlash(text)
 	if len(text) < 3 || len(text) > 200 || !pathLike.MatchString(text) || (!strings.Contains(text, "/") && kindOf(strings.SplitN(text, ":", 2)[0]) == KOther) {
 		return "", ""
 	}
@@ -322,11 +334,16 @@ func (l *links) locate(text string) (path, frag string) {
 	ref := text
 	if rest, ok := strings.CutPrefix(ref, "~/"); ok {
 		if home, err := os.UserHomeDir(); err == nil {
-			ref = home + "/" + rest
+			ref = in(filepath.ToSlash(home), rest)
 		}
 	}
-	for dir, i := l.dir, 0; i < 6; dir, i = filepath.Dir(dir), i+1 {
-		p, f, ok := localTarget((&url.URL{Path: ref}).String(), dir)
+	abs := filepath.IsAbs(ref)
+	for dir, i := l.dir, 0; i < 6; dir, i = dirOf(dir), i+1 {
+		at := &url.URL{Path: ref}
+		if abs {
+			at.Path = slash(ref)
+		}
+		p, f, ok := localTarget(at.String(), dir)
 		if !ok {
 			break
 		}
@@ -334,7 +351,7 @@ func (l *links) locate(text string) (path, frag string) {
 			path, frag = p, f
 			break
 		}
-		if strings.HasPrefix(ref, "/") || dir == "/" {
+		if abs || isTop(dir) {
 			break
 		}
 	}
@@ -424,7 +441,7 @@ func (l *links) relink(src string) string {
 				}
 			case "src":
 				if p, _, ok := localTarget(a.Val, dir); ok {
-					a.Val = "/raw" + (&url.URL{Path: p}).EscapedPath()
+					a.Val = "/raw" + (&url.URL{Path: slash(p)}).EscapedPath()
 					if _, ok := l.exist(p); ok && inLink == 0 && t.Data == "img" {
 						before, after = l.anchor(p, "", ` class="pic"`), "</a>"
 					}

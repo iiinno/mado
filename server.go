@@ -229,7 +229,7 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
-	n, err := s.fence.Resolve(strings.TrimPrefix(r.URL.Path, "/raw"))
+	n, err := s.fence.Resolve(unslash(strings.TrimPrefix(r.URL.Path, "/raw")))
 	if err == nil && n.info.IsDir() {
 		err = errOutside
 	}
@@ -290,7 +290,7 @@ func (s *Server) handleDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	if d.Kind == KDir && !s.fence.isRoot(n.path) {
 		for _, v := range s.servers.List(0) {
-			if within(v.Dir, n.real) {
+			if within(v.Dir, n.path) {
 				d.Servers = append(d.Servers, v)
 			}
 		}
@@ -385,7 +385,7 @@ func (s *Server) pastedPath(q string) (*Node, int) {
 	q = strings.Trim(strings.TrimSpace(q), "`\"'<>()「」 ")
 	if u, err := url.Parse(q); err == nil && (u.Scheme == "file" || strings.HasPrefix(u.Scheme, "http")) {
 		line := 0
-		if q = u.Path; u.Scheme != "file" {
+		if q = unslash(u.Path); u.Scheme != "file" {
 			q, line = s.names.Path(u.EscapedPath())
 		}
 		if line > 0 {
@@ -394,10 +394,11 @@ func (s *Server) pastedPath(q string) (*Node, int) {
 			q += "#" + u.Fragment
 		}
 	}
+	q = filepath.ToSlash(q)
 	if rest, ok := strings.CutPrefix(q, "~/"); ok {
-		q = s.names.home + "/" + rest
-	} else if s.names.projects != "" && q != "" && !strings.HasPrefix(q, "/") {
-		q = s.names.projects + "/" + q // 「mado/web/app.js:300」のような書き方
+		q = in(s.names.home, rest)
+	} else if s.names.projects != "" && q != "" && !filepath.IsAbs(q) {
+		q = in(s.names.projects, q) // 「mado/web/app.js:300」のような書き方
 	}
 	if n, err := s.fence.Resolve(q); err == nil {
 		return n, 0

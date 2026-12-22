@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -33,7 +34,9 @@ func set(words string) map[string]bool {
 }
 
 func isSecretName(name string) bool {
-	name = strings.ToLower(name)
+	if name = strings.ToLower(name); foldCase {
+		name = fold(name)
+	}
 	if notSecret[name] {
 		return false
 	}
@@ -57,15 +60,46 @@ type Fence struct {
 	roots  []string
 	hidden []string // ホーム直下の隠しフォルダのうち、例外として見せる絶対パス
 	blocks []string // mado 自身の鍵など、必ず隠す絶対パス
+	real   []string // roots の実体。macOSの /tmp は /private/tmp を指す
 }
 
-func within(p, dir string) bool {
-	return dir != "" && (p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/"))
+func newFence(dir string, c *Config, home string) *Fence {
+	f := &Fence{home: home, roots: c.Roots, hidden: c.Hidden}
+	for _, r := range f.roots {
+		real, err := realPath(r)
+		if err != nil {
+			real = r
+		}
+		f.real = append(f.real, real)
+	}
+	f.blocks = []string{f.named(clean(dir + "/data"))}
+	return f
+}
+
+// named は、同じものを指す書き方を、設定にある範囲から始まる1つの形にそろえる。
+func (f *Fence) named(p string) string {
+	best, out := "", p
+	for i, r := range f.roots {
+		for _, from := range append([]string{r}, f.real[min(i, len(f.real)):min(i+1, len(f.real))]...) {
+			if rest, ok := under(from, p); ok && len(from) > len(best) {
+				best, out = from, strings.TrimSuffix(in(r, rest), "/")
+				if rest == "" {
+					out = r
+				}
+			}
+		}
+	}
+	return out
+}
+
+// appData は、アプリが認証情報や履歴を置く、ホーム直下の場所。名前が . で始まらなくても、隠しフォルダとして扱う。
+func appData(name string) bool {
+	return slices.ContainsFunc(privateHome, func(p string) bool { return samePath(name, p) }) || len(privateHome) > 0 && strings.HasPrefix(fold(name), "ntuser.")
 }
 
 func (f *Fence) isRoot(p string) bool {
 	for _, r := range f.roots {
-		if p == r {
+		if samePath(p, r) {
 			return true
 		}
 	}
@@ -87,16 +121,20 @@ func (f *Fence) check(p string) error {
 			return errSecret
 		}
 	}
-	rel := strings.TrimPrefix(strings.TrimPrefix(p, root), "/")
+	rel, _ := under(root, p)
 	if rel == "" {
 		return nil
 	}
-	for _, part := range strings.Split(rel, "/") {
+	if !plainPath(rel) {
+		return errOutside
+	}
+	parts := strings.Split(rel, "/")
+	for _, part := range parts {
 		if isSecretName(part) {
 			return errSecret
 		}
 	}
-	if root == f.home && strings.HasPrefix(rel, ".") {
+	if samePath(root, f.home) && (strings.HasPrefix(rel, ".") || appData(parts[0])) {
 		for _, h := range f.hidden {
 			if within(p, h) || within(h, p) {
 				return nil
@@ -118,15 +156,15 @@ func (f *Fence) Resolve(p string) (*Node, error) {
 	if !filepath.IsAbs(p) || strings.ContainsRune(p, 0) {
 		return nil, errOutside
 	}
-	p = filepath.Clean(p)
+	p = f.named(clean(p))
 	if err := f.check(p); err != nil {
 		return nil, err
 	}
-	real, err := filepath.EvalSymlinks(p)
+	real, err := realPath(p)
 	if err != nil {
 		return nil, err
 	}
-	if err := f.check(real); err != nil {
+	if err := f.check(f.named(real)); err != nil {
 		return nil, err
 	}
 	info, err := os.Stat(real)

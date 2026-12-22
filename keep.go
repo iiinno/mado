@@ -131,7 +131,7 @@ func (d *Desk) Sent(file string, v json.RawMessage) bool {
 	if i < 0 { // 質問されていないページ。同じフォルダで動くAIが、次に道具を使ったときに渡す
 		id := make([]byte, 3)
 		rand.Read(id)
-		c := &Card{ID: hex.EncodeToString(id), Ask: true, Dir: filepath.Dir(file), Text: filepath.Base(file), Items: []Item{{Name: filepath.Base(file), Path: file, Kind: KHTML}}, At: time.Now().UnixMilli()}
+		c := &Card{ID: hex.EncodeToString(id), Ask: true, Dir: dirOf(file), Text: filepath.Base(file), Items: []Item{{Name: filepath.Base(file), Path: file, Kind: KHTML}}, At: time.Now().UnixMilli()}
 		d.Cards = slices.Insert(d.Cards, 0, c)
 		d.Cards, i = d.Cards[:min(len(d.Cards), keepCards)], 0
 	}
@@ -146,7 +146,7 @@ func (t *Site) home() string {
 	if t.whole {
 		return t.root
 	}
-	return filepath.Dir(t.file)
+	return dirOf(t.file)
 }
 
 // dataOf は、mado_read がAIに返す形。値がJSONなら、開いて読みやすくする。
@@ -157,9 +157,9 @@ func dataOf(k *Keeper, path string) (any, error) {
 	}
 	dir := path
 	if !n.IsDir() {
-		dir = filepath.Dir(path)
+		dir = dirOf(path)
 	}
-	for d := dir; ; d = filepath.Dir(d) { // サイト全体で分け合うときは、上のフォルダに残っている
+	for d := dir; ; d = dirOf(d) { // サイト全体で分け合うときは、上のフォルダに残っている
 		v, err := k.read(d)
 		if err != nil {
 			return nil, err
@@ -175,7 +175,7 @@ func dataOf(k *Keeper, path string) (any, error) {
 			}
 			return map[string]any{"dir": d, "localStorage": open, "sent": v.Sent}, nil
 		}
-		if d == "/" || d == "." {
+		if isTop(d) {
 			return nil, errors.New(tr(cliJa(), "このページが残したものは、まだありません"))
 		}
 	}

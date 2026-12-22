@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -76,13 +75,15 @@ func (s *Server) handleThumb(w http.ResponseWriter, r *http.Request) {
 func still(ctx context.Context, src, dst string) error {
 	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
 	defer stop()
-	cmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-threads", "2", "-i", "file:"+src, "-an", "-sn",
+	ffmpeg, err := findTool("ffmpeg")
+	if err != nil {
+		return errNoTool
+	}
+	cmd := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-nostdin", "-threads", "2", "-i", "file:"+src, "-an", "-sn",
 		"-vf", "scale='min(960,iw)':-2,thumbnail=50", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-")
 	var pic, note bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &pic, &note
-	if err := cmd.Run(); errors.Is(err, exec.ErrNotFound) {
-		return errNoTool
-	} else if err != nil {
+	if err := cmd.Run(); err != nil {
 		return fmt.Errorf(tr(cliJa(), "動画から絵を取り出せません: %w %s"), err, oneLine(note.String(), 200))
 	}
 	img, _, err := image.Decode(&pic)

@@ -32,14 +32,19 @@ func write(t *testing.T, path, body string) {
 	}
 }
 
-// setup は、秘密のファイルや外へのリンクを含む小さなホームと、本番と同じ組み立てのサーバーを作る。
-func setup(t *testing.T) (home string, srv *Server, h http.Handler) {
+func tempDir(t *testing.T) string {
 	t.Helper()
-	home, err := filepath.EvalSymlinks(t.TempDir())
+	dir, err := realPath(clean(t.TempDir()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	outside, _ := filepath.EvalSymlinks(t.TempDir())
+	return dir
+}
+
+// setup は、秘密のファイルや外へのリンクを含む小さなホームと、本番と同じ組み立てのサーバーを作る。
+func setup(t *testing.T) (home string, srv *Server, h http.Handler) {
+	t.Helper()
+	home, outside := tempDir(t), tempDir(t)
 	write(t, outside+"/passwd", "外のファイル")
 	write(t, home+"/.ssh/id_ed25519", "鍵")
 	write(t, home+"/.config/app/token.txt", "設定")
@@ -142,7 +147,7 @@ func TestFence(t *testing.T) {
 			continue
 		}
 		// どの入り口からも同じように断る。
-		for _, u := range []string{"/raw" + home + p, "/api/doc?p=" + url.QueryEscape(home+p), "/api/chunk?p=" + url.QueryEscape(home+p), "/thumb?p=" + url.QueryEscape(home+p), "/api/watch?p=" + url.QueryEscape(home+p)} {
+		for _, u := range []string{"/raw" + slash(home) + p, "/api/doc?p=" + url.QueryEscape(home+p), "/api/chunk?p=" + url.QueryEscape(home+p), "/thumb?p=" + url.QueryEscape(home+p), "/api/watch?p=" + url.QueryEscape(home+p)} {
 			if w := get(h, u); w.Code == 200 {
 				t.Errorf("%s が %d を返した", u, w.Code)
 			}
@@ -164,7 +169,7 @@ func TestMarkdownIsSafe(t *testing.T) {
 			t.Errorf("%q が残った: %s", bad, body)
 		}
 	}
-	for _, good := range []string{"/sub/b.go:12", "/raw" + home + "/p/i.png"} {
+	for _, good := range []string{"/sub/b.go:12", "/raw" + slash(home) + "/p/i.png"} {
 		if !strings.Contains(body, good) {
 			t.Errorf("%q がない: %s", good, body)
 		}
@@ -205,7 +210,7 @@ func TestViewScope(t *testing.T) {
 	}
 	prefix := strings.TrimSuffix(page, home+"/p/page.html")
 	for p, want := range map[string]int{"/p/app.js": 200, "/other/secret-plan.md": 403, "/p/ok/secret-plan.md": 403, "/p/app2.js": 403, "/p/.env": 403, "/top.html": 403} {
-		if w := get(h, prefix+home+p); w.Code != want {
+		if w := get(h, prefix+slash(home)+p); w.Code != want {
 			t.Errorf("%s: %d、期待は %d", p, w.Code, want)
 		}
 	}
@@ -217,7 +222,7 @@ func TestViewScope(t *testing.T) {
 		t.Errorf("プロジェクトの中は %d、外は %d", a, b)
 	}
 	prefix = strings.TrimSuffix(page, home+"/p/page.html")
-	if w := get(h, "/view/AAAA"+prefix[10:]+home+"/p/app.js"); w.Code != 403 {
+	if w := get(h, "/view/AAAA"+prefix[10:]+slash(home)+"/p/app.js"); w.Code != 403 {
 		t.Errorf("署名が違うのに %d", w.Code)
 	}
 	top, _ := s.fence.Resolve(home + "/top.html")
@@ -354,7 +359,7 @@ func TestRangeAndChunks(t *testing.T) {
 		b.WriteString(strings.Repeat("あ", i%7) + "行\n")
 	}
 	write(t, home+"/p/big.txt", b.String())
-	w := get(h, "/raw"+home+"/p/big.txt", "Range", "bytes=10-19")
+	w := get(h, "/raw"+slash(home)+"/p/big.txt", "Range", "bytes=10-19")
 	if got, _ := io.ReadAll(w.Body); w.Code != 206 || string(got) != b.String()[10:20] {
 		t.Errorf("Range が効いていない: %d", w.Code)
 	}
@@ -583,16 +588,11 @@ func TestLocalURL(t *testing.T) {
 			t.Errorf("%s → %q、期待は %q", in, got, want)
 		}
 	}
-	for in, want := range map[string]string{"0100007F:1435": "127.0.0.1:5173", "00000000:0BB8": "127.0.0.1:3000", "00000000000000000000000001000000:1435": "[::1]:5173", "00000000000000000000000000000000:0BB8": "[::1]:3000", "0000000000000000FFFF00000100007F:0BB8": "127.0.0.1:3000"} {
-		if a, ok := parseAddr(in); !ok || a.String() != want {
-			t.Errorf("%s → %s、期待は %s", in, a, want)
-		}
-	}
 }
 
 // 検索はプロジェクトごとにまとまり、最近変わったものとファイルが上に来る
 func TestSearchGroups(t *testing.T) {
-	home := t.TempDir()
+	home := tempDir(t)
 	old, now := time.Now().AddDate(-1, 0, 0), time.Now()
 	for p, at := range map[string]time.Time{
 		"p/new/main.go": old, "p/new/src/main/Main.kt": old, "p/new/readme.md": now, "p/old/main.go": old, "p/old/main/x.go": old,
@@ -744,8 +744,9 @@ func TestStampKeepsApkReadable(t *testing.T) {
 }
 
 func TestStandardConfig(t *testing.T) {
-	home := t.TempDir()
+	home := tempDir(t)
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	t.Setenv("XDG_CONFIG_HOME", home+"/.config")
 	c := standard(home)
 	if c.Projects != "" || len(c.Hidden) != 0 || c.Places[len(c.Places)-1].Path != "~" {

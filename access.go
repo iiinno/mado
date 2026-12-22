@@ -2,9 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -37,29 +34,6 @@ type cached struct {
 	at   time.Time
 }
 
-var tailscaled = &http.Client{
-	Timeout: 5 * time.Second,
-	Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", "/run/tailscale/tailscaled.sock")
-	}},
-}
-
-func localAPI(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, "GET", "http://local-tailscaled.sock/localapi/v0/"+path, nil)
-	if err != nil {
-		return err
-	}
-	res, err := tailscaled.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return fmt.Errorf("tailscaled: %s", res.Status)
-	}
-	return json.NewDecoder(res.Body).Decode(out)
-}
-
 type tsStatus struct {
 	Self struct {
 		HostName string
@@ -86,7 +60,7 @@ func whois(ctx context.Context, ip string) (*Device, error) {
 			Hostinfo     struct{ OS string }
 		}
 	}
-	if err := localAPI(ctx, "whois?addr="+url.QueryEscape(ip), &w); err != nil {
+	if err := tailscaleWhois(ctx, ip, &w); err != nil {
 		return nil, err
 	}
 	name, _, _ := strings.Cut(w.Node.Name, ".")
@@ -117,7 +91,7 @@ func (a *Access) check(ctx context.Context, ip string) (string, bool) {
 	}
 	var self tsStatus
 	if len(a.devices) == 0 {
-		if err := localAPI(ctx, "status?peers=false", &self); err != nil {
+		if err := tailscaleStatus(ctx, &self); err != nil {
 			return d.Name, false
 		}
 	}

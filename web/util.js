@@ -31,7 +31,9 @@ const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 export const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 export const base = (p) => p.slice(p.lastIndexOf("/") + 1) || "/";
-export const dirname = (p) => p.slice(0, p.lastIndexOf("/")) || "/";
+export const dirname = (p) => { const d = p.slice(0, p.lastIndexOf("/")); return /^([A-Za-z]:)?$/.test(d) ? d + "/" : d; };
+// Windowsの C:/Users/me は、URLの中では /C:/Users/me と書く
+const slash = (p) => (p[0] === "/" ? "" : "/") + encPath(p);
 // ファイルの場所と短いURLの対応。決まりは link.go と同じで、/mado/web/app.js:300、/~/ホームの中、/f/絶対パス の3つの形がある
 const { home: HOME, projects: PROJECTS } = document.body.dataset, TAKEN = document.body.dataset.taken.split(" ");
 // アプリの版。0.1.0 は 100000、そこから3つ先のコミットは 100003 (Makefile)
@@ -39,7 +41,7 @@ export const ver = (code) => { const n = Math.floor(code / 1000); return `${Math
 const under = (dir, p) => (!dir ? null : p === dir ? "" : p.startsWith(dir + "/") ? p.slice(dir.length + 1) : null);
 export function urlOf(p, line) {
   const own = under(PROJECTS, p), rest = under(HOME, p);
-  const u = own && !TAKEN.includes(own.split("/")[0]) ? "/" + encPath(own) : rest === null ? "/f" + encPath(p) : rest ? "/~/" + encPath(rest) : "/~";
+  const u = own && !TAKEN.includes(own.split("/")[0]) ? "/" + encPath(own) : rest === null ? "/f" + slash(p) : rest ? "/~/" + encPath(rest) : "/~";
   return u + (line ? ":" + line : "");
 }
 // 開発サーバーの画面は、ファイルの場所の代わりに「:5173」という鍵で表す。設定画面の「:settings」と同じく、: で始まるものはファイルではない
@@ -48,10 +50,10 @@ export const localOf = (s) => { const m = s.match(/^https?:\/\/(?:localhost|127\
 export function pathOf(pathname) {
   const [, raw, line] = pathname.match(/^(.*?)(?::(\d+))?$/s), all = decodeURIComponent(raw).replace(/\/+$/, "").slice(1), at = all.indexOf("/");
   const first = at < 0 ? all : all.slice(0, at), rest = at < 0 ? "" : all.slice(at);
-  const path = first === "f" ? rest || "/" : first === "~" ? HOME + rest : !first || !PROJECTS || TAKEN.includes(first) ? "" : PROJECTS + "/" + all;
+  const path = first === "f" ? (HOME[0] === "/" ? rest || "/" : rest.slice(1)) : first === "~" ? HOME + rest : !first || !PROJECTS || TAKEN.includes(first) ? "" : PROJECTS + "/" + all;
   return { path, line: path && line ? +line : 0 };
 }
-export const rawURL = (p, v) => "/raw" + encPath(p) + (v ? "?v=" + v : "");
+export const rawURL = (p, v) => "/raw" + slash(p) + (v ? "?v=" + v : "");
 export const thumbURL = (e) => `/thumb?p=${encodeURIComponent(e.p)}&v=${e.t.toString(36)}`;
 export const icon = (n) => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
 export const byName = new Intl.Collator(lang, { numeric: true, sensitivity: "base" });

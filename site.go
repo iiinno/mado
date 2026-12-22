@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -26,7 +25,7 @@ import (
 
 // topIndex は、index.html のあるフォルダを上へたどった先。dist/about/index.html なら dist になる。
 func (s *Server) topIndex(dir string) string {
-	for up := filepath.Dir(dir); !s.fence.isRoot(up) && isFile(up+"/index.html") && !needsBuild(up+"/index.html"); up = filepath.Dir(up) {
+	for up := dirOf(dir); !s.fence.isRoot(up) && isFile(up+"/index.html") && !needsBuild(up+"/index.html"); up = dirOf(up) {
 		dir = up
 	}
 	return dir
@@ -43,7 +42,7 @@ func (s *Server) inScope(p, scope string) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	real, err := filepath.EvalSymlinks(scope)
+	real, err := realPath(scope)
 	if err != nil || !within(n.path, scope) || !within(n.real, real) {
 		return nil, errOutside
 	}
@@ -58,18 +57,18 @@ func (s *Server) inScope(p, scope string) (*Node, error) {
 // findPart は「/assets/app.js」にあたるファイルを、dir から範囲の一番上まで順に探す。
 // ビルド前のサイトは、一番上に置くファイルを public に分けている。/about は about.html のこともある。
 func (s *Server) findPart(dir, ref, scope string) (*Node, error) {
-	if within(ref, scope) { // PCの中の場所がそのまま書かれている
-		if n, err := s.inScope(ref, scope); err == nil {
+	if abs := unslash(ref); within(abs, scope) { // PCの中の場所がそのまま書かれている
+		if n, err := s.inScope(abs, scope); err == nil {
 			return n, nil
 		}
 	}
-	for d := dir; within(d, scope); d = filepath.Dir(d) {
+	for d := dir; within(d, scope); d = dirOf(d) {
 		for _, p := range []string{d + ref, d + "/public" + ref, d + ref + ".html"} {
 			if n, err := s.inScope(p, scope); err == nil {
 				return n, nil
 			}
 		}
-		if d == "/" {
+		if isTop(d) {
 			break
 		}
 	}
@@ -78,11 +77,11 @@ func (s *Server) findPart(dir, ref, scope string) (*Node, error) {
 
 // nearPart は、そのままでは見つからなかった p を、.html を補うか、途中のフォルダの public の中で探す。
 func (s *Server) nearPart(p, scope string) (*Node, error) {
-	p = filepath.Clean(p)
+	p = clean(p)
 	if n, err := s.inScope(p+".html", scope); err == nil {
 		return n, nil
 	}
-	for d := filepath.Dir(p); within(d, scope) && d != "/"; d = filepath.Dir(d) {
+	for d := dirOf(p); within(d, scope) && !isTop(d); d = dirOf(d) {
 		if n, err := s.inScope(d+"/public"+strings.TrimPrefix(p, d), scope); err == nil {
 			return n, nil
 		}
@@ -111,7 +110,7 @@ var (
 
 func (s *Server) openSite(file, scope, token string, src []byte) *Site {
 	t := &Site{s: s, file: file, scope: scope, token: token}
-	dir := filepath.Dir(file)
+	dir := dirOf(file)
 	if !within(dir, scope) { // ホーム直下のHTML。範囲は自分だけ
 		t.root = dir
 		return t
@@ -123,7 +122,7 @@ func (s *Server) openSite(file, scope, token string, src []byte) *Site {
 		if !ok {
 			continue
 		}
-		for d := dir; within(d, scope) && d != "/"; d = filepath.Dir(d) {
+		for d := dir; within(d, scope) && !isTop(d); d = dirOf(d) {
 			if isFile(d+ref) || isFile(d+"/public"+ref) {
 				if found[d]++; t.root == "" || found[d] > found[t.root] {
 					t.root = d
@@ -158,11 +157,11 @@ func (t *Site) to(raw string) string {
 	}
 	p := t.root + ref
 	if _, err := os.Stat(p); err != nil {
-		if n, err := t.s.findPart(filepath.Dir(t.file), ref, t.scope); err == nil {
+		if n, err := t.s.findPart(dirOf(t.file), ref, t.scope); err == nil {
 			p = n.path
 		}
 	}
-	return html.EscapeString(t.token + escape(p) + tail)
+	return html.EscapeString(t.token + escape(slash(p)) + tail)
 }
 
 func (t *Site) rewrite(src []byte) []byte {
@@ -199,9 +198,9 @@ func (t *Site) shim(quiet bool) []byte {
 		return nil
 	}
 	at, more := "", ""
-	if rel, ok := under(t.root, filepath.Dir(t.file)); t.app && ok {
+	if rel, ok := under(t.root, dirOf(t.file)); t.app && ok {
 		at = strings.TrimSuffix("/"+escape(rel), "/") + "/"
-		more = fmt.Sprintf(`<base href="%s">`, html.EscapeString(t.token+escape(t.root)+at))
+		more = fmt.Sprintf(`<base href="%s">`, html.EscapeString(t.token+escape(slash(t.root))+at))
 	}
 	kept := "{}"
 	if !quiet {
@@ -211,7 +210,7 @@ func (t *Site) shim(quiet bool) []byte {
 			kept = string(b)
 		}
 	}
-	return fmt.Appendf(nil, `<script data-root="%s" data-at="%s" data-kept="%s"%s>%s</script>%s`, html.EscapeString(t.token+escape(t.root)), html.EscapeString(at), html.EscapeString(kept), quietMark(quiet), bytes.TrimSpace(js), more)
+	return fmt.Appendf(nil, `<script data-root="%s" data-at="%s" data-kept="%s"%s>%s</script>%s`, html.EscapeString(t.token+escape(slash(t.root))), html.EscapeString(at), html.EscapeString(kept), quietMark(quiet), bytes.TrimSpace(js), more)
 }
 
 // sitePart は、開いているサイトのCSSとモジュールが、一番上から始まる指定で読みに来たときに、読みに来た側の場所を返す。
@@ -232,12 +231,12 @@ func (s *Server) fromSite(w http.ResponseWriter, r *http.Request, from string) {
 		return
 	}
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	n, err := s.findPart(filepath.Dir(file), r.URL.Path, scope)
+	n, err := s.findPart(dirOf(file), r.URL.Path, scope)
 	if err != nil {
 		fail(w, r, err)
 		return
 	}
-	to := token + escape(n.path)
+	to := token + escape(slash(n.path))
 	if r.URL.RawQuery != "" {
 		to += "?" + r.URL.RawQuery
 	}
@@ -286,9 +285,9 @@ func (s *Server) sitePage(n *Node, ja bool) (page *Node, note string) {
 	if !needsBuild(n.real) {
 		return n, ""
 	}
-	if p, raw := s.pageOf(filepath.Dir(n.path)); p != "" && !raw {
+	if p, raw := s.pageOf(dirOf(n.path)); p != "" && !raw {
 		if built, err := s.fence.Resolve(p); err == nil {
-			rel, _ := under(filepath.Dir(n.path), p)
+			rel, _ := under(dirOf(n.path), p)
 			return built, trf(ja, "ビルド済みの %s を表示しています", rel)
 		}
 	}

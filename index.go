@@ -10,8 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/sys/unix"
 )
 
 type Entry struct {
@@ -34,7 +32,7 @@ type Snapshot struct {
 	took    time.Duration
 }
 
-func (s *Snapshot) path(e *Entry) string { return s.dirs[e.dir] + "/" + e.name }
+func (s *Snapshot) path(e *Entry) string { return in(s.dirs[e.dir], e.name) }
 
 type Index struct {
 	fence *Fence
@@ -58,6 +56,9 @@ func newIndex(f *Fence, roots, skip []string, projects string) *Index {
 	ix.cond = sync.NewCond(&ix.mu)
 	for _, s := range skip {
 		ix.skip[s] = true
+	}
+	for _, name := range privateHome {
+		ix.skip[in(f.home, name)] = true
 	}
 	return ix
 }
@@ -103,7 +104,7 @@ func (ix *Index) scan() *Snapshot {
 		mu.Lock()
 		id := int32(len(s.dirs))
 		s.dirs = append(s.dirs, dir)
-		s.lowDirs = append(s.lowDirs, strings.ToLower(dir))
+		s.lowDirs = append(s.lowDirs, lower(dir))
 		for i := range found {
 			found[i].dir = id
 		}
@@ -117,7 +118,7 @@ func (ix *Index) scan() *Snapshot {
 	for _, r := range ix.roots {
 		if st, err := os.Stat(r); err == nil && st.IsDir() {
 			wg.Add(1)
-			go walk(filepath.Clean(r))
+			go walk(clean(r))
 		}
 	}
 	wg.Wait()
@@ -142,9 +143,9 @@ func (ix *Index) project(dir string) string {
 		if dir == h {
 			return ""
 		}
-		if rest, ok := strings.CutPrefix(dir, h+"/"); ok {
+		if rest, ok := strings.CutPrefix(dir, in(h, "")); ok {
 			name, _, _ := strings.Cut(rest, "/")
-			return h + "/" + name
+			return in(h, name)
 		}
 	}
 	return ""
@@ -181,18 +182,17 @@ func (ix *Index) readDir(dir string) (found []Entry, subs []string) {
 			continue
 		}
 		if d.IsDir() {
-			full := dir + "/" + name
-			if ix.skip[name] || ix.skip[full] || slices.Contains(ix.fence.blocks, full) {
+			full := in(dir, name)
+			if ix.skip[name] || bundle(name) || ix.skip[full] || slices.Contains(ix.fence.blocks, full) {
 				continue
 			}
 			subs = append(subs, full)
 		}
-		// フォルダの記述子から直接調べると、長いパスを毎回たどらずに済む。
-		var st unix.Stat_t
-		if unix.Fstatat(int(f.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
+		mtime, size, ok := statIn(f, d)
+		if !ok {
 			continue
 		}
-		found = append(found, Entry{isDir: d.IsDir(), mtime: st.Mtim.Nano() / 1e6, size: st.Size, name: name, lower: strings.ToLower(name)})
+		found = append(found, Entry{isDir: d.IsDir(), mtime: mtime, size: size, name: name, lower: lower(name)})
 	}
 	return found, subs
 }
@@ -343,7 +343,7 @@ func recent(age int64, day, week, season int) int {
 // Search は空白区切りの語をすべて含むものを、プロジェクトごとにまとめて返す。
 // 最近変わったプロジェクトを上に置き、here を開いているときは、そのプロジェクトをさらに優先する。
 func (s *Snapshot) Search(q, here string) []Group {
-	terms := strings.Fields(strings.ToLower(q))
+	terms := strings.Fields(lower(q))
 	if len(terms) == 0 {
 		return []Group{}
 	}
@@ -398,7 +398,7 @@ func (s *Snapshot) Search(q, here string) []Group {
 
 // FindNote は Obsidian 形式の [[名前]] の行き先を探し、from に最も近いものを返す。
 func (s *Snapshot) FindNote(target, from string) string {
-	want := strings.ToLower(filepath.Base(target))
+	want := lower(filepath.Base(target))
 	best, bestShared := "", -1
 	for i := range s.entries {
 		e := &s.entries[i]

@@ -1,0 +1,39 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: go vet . && go test -v . 2>&1 | grep -v "^=== RUN\|^--- PASS"; exit ${PIPESTATUS[0]}
+      - name: 配布物を作る
+        if: runner.os != 'Linux'
+        run: |
+          t=$(go env GOOS)-$(go env GOARCH); out=dist/release/$t/mado; mkdir -p $out/bin
+          cp README.md $out/
+          if [ "$RUNNER_OS" = Windows ]; then
+            go build -o $out/bin/mado.exe . && go build -ldflags "-H windowsgui" -o $out/bin/mado-serve.exe ./launcher
+            (cd dist/release/$t && 7z a -bso0 ../mado-$t.zip mado) && cd dist/release && sha256sum *.zip > SHA256SUMS
+          else
+            CGO_ENABLED=0 go build -o $out/bin/mado . && tar -C dist/release/$t -czf dist/release/mado-$t.tar.gz mado
+            cd dist/release && shasum -a 256 *.tar.gz > SHA256SUMS
+          fi
+      - name: 導入から撤去まで
+        if: runner.os != 'Linux'
+        run: ci/smoke.sh
+        timeout-minutes: 10

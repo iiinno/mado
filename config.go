@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -20,16 +19,17 @@ var known = []struct {
 }
 
 // projectDirs は、プロジェクトを並べて置くフォルダによくある名前。
-var projectDirs = []string{"Projects", "projects", "プロジェクト", "dev", "code", "src", "repos", "workspace", "ghq"}
+var projectDirs = []string{"Projects", "projects", "プロジェクト", "dev", "code", "src", "repos", "workspace", "ghq", "Developer", "source/repos", "Documents/GitHub"}
 
 // standard は、config.json がないときの設定。
 func standard(home string) Config {
 	c := Config{
 		Listen: "127.0.0.1:4600", Port: 8600, Servers: []int{8601, 8602, 8603, 8604},
-		Roots: []string{"~", "/tmp"}, Hidden: []string{}, Index: []string{"~"},
+		Roots: append([]string{"~"}, tempRoots...), Hidden: []string{}, Index: []string{"~"},
 		Skip:    []string{"node_modules", "target", "__pycache__", "site-packages", "~/go"},
 		Devices: []string{},
 	}
+	c.Hidden = append(c.Hidden, tempHidden...)
 	for _, k := range known {
 		if _, err := os.Stat(expandOne(home, k.path)); err != nil {
 			continue
@@ -48,12 +48,12 @@ func standard(home string) Config {
 	isDir := func(p string) bool { info, err := os.Stat(p); return err == nil && info.IsDir() }
 	place := func(p string) { c.Places = append(c.Places, Place{filepath.Base(p), short(p)}) }
 
-	project := xdg("PROJECTS")
+	project := userDir("PROJECTS")
 	if project == home || !isDir(project) {
 		project = ""
 		for _, name := range projectDirs {
-			if p := filepath.Join(home, name); isDir(p) {
-				project = p
+			if p := in(home, name); isDir(p) {
+				project = trueCase(p)
 				break
 			}
 		}
@@ -63,21 +63,12 @@ func standard(home string) Config {
 		place(project)
 	}
 	for _, kind := range []string{"DOCUMENTS", "DOWNLOAD", "PICTURES"} {
-		if p := xdg(kind); p != home && isDir(p) {
+		if p := userDir(kind); p != home && isDir(p) {
 			place(p)
 		}
 	}
 	c.Places = append(c.Places, Place{tr(cliJa(), "ホーム"), "~"})
 	return c
-}
-
-// xdg は、言語によって名前の変わる「ドキュメント」などの場所を返す。知らない種類にはホームが返る。
-func xdg(kind string) string {
-	out, err := exec.Command("xdg-user-dir", kind).Output()
-	if err != nil {
-		return ""
-	}
-	return filepath.Clean(strings.TrimSpace(string(out)))
 }
 
 // writeConfig は、手で直せるように、使っている設定をファイルに書く。すでにあれば触らない。

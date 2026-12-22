@@ -45,7 +45,7 @@ export function crumbs(p, self = true) {
   const root = p === HOME || p.startsWith(HOME + "/") ? HOME : "";
   let at = root;
   const links = root ? [`<a href="${esc(urlOf(root))}" data-p="${esc(root)}">${t("ホーム")}</a>`] : [];
-  for (const part of p.slice(root.length).split("/").filter(Boolean)) { at += "/" + part; links.push(`<a href="${esc(urlOf(at))}" data-p="${esc(at)}">${esc(part)}</a>`); }
+  for (const part of p.slice(root.length).split("/").filter(Boolean)) { at += (at || p[0] === "/" ? "/" : "") + part; links.push(`<a href="${esc(urlOf(at))}" data-p="${esc(at)}">${esc(part)}</a>`); }
   if (!self) links.pop();
   return links.length ? `<nav class="crumbs${self ? "" : " in"}" aria-label="${t("入っているフォルダ")}">${links.join("")}</nav>` : "";
 }

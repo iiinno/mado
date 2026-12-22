@@ -11,10 +11,10 @@ import (
 )
 
 // HTMLの見た目を、PCのブラウザで撮って小さな画像にする。スマホで動かさずに、できたものを並べて見せるため。
-// ブラウザは重いので、閉じ込めてあるこのサーバーの外で、使える量を決めて動かす。
+// ブラウザは重いので、時間を決めて動かす。Linuxでは、使える量も決める。
 
 var browser = sync.OnceValue(func() string {
-	for _, name := range []string{"chromium", "google-chrome-stable", "google-chrome", "brave", "brave-browser", "microsoft-edge", "microsoft-edge-stable"} {
+	for _, name := range browsers() {
 		if p, err := exec.LookPath(name); err == nil {
 			return p
 		}
@@ -38,12 +38,10 @@ func (s *Server) shoot(n *Node, dst string) error {
 	}
 	defer os.RemoveAll(tmp)
 	png := filepath.Join(tmp, "a.png")
-	out, err := exec.Command("systemd-run", "--user", "--wait", "--pipe", "--collect", "--quiet",
-		"-p", "UnsetEnvironment=LD_PRELOAD", "-p", "RuntimeMaxSec=12", "-p", "MemoryMax=700M", "-p", "Nice=15", "-p", "CPUQuota=200%",
-		browser(), "--headless=new", "--incognito", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--mute-audio",
+	out, err := confined(browser(), "--headless=new", "--incognito", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--mute-audio",
 		"--disable-extensions", "--disable-component-update", "--disable-background-networking", "--disable-sync",
 		"--window-size=500,640", "--virtual-time-budget=3000", "--user-data-dir="+filepath.Join(tmp, "p"), "--screenshot="+png,
-		"http://"+s.listen+s.viewURL(page)+"?mado=shot").CombinedOutput()
+		"http://"+s.listen+s.viewURL(page)+"?mado=shot")
 	if err != nil {
 		return errors.New(oneLine(string(out), 300))
 	}

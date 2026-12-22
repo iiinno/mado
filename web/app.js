@@ -372,7 +372,7 @@ function jump(i) {
 async function up(to) {
   const s = top(); if (!s.key) return;
   if ((s.kind === "settings" || s.kind === "ai") && at > 0 && typeof to !== "string") return history.back();
-  const parent = typeof to === "string" ? to : !isFile(s.key) || s.key === HOME || placeName(s.key) || s.key === "/tmp" ? "" : dirname(s.key);
+  const parent = typeof to === "string" ? to : !isFile(s.key) || s.key === HOME || placeName(s.key) || s.key === "/tmp" || dirname(s.key) === s.key ? "" : dirname(s.key);
   for (let i = at - 1; i >= 0; i--) if (stack[i]?.key === parent) return jump(i);
   settle(); closeFind();
   const p = new Screen(routeOf(parent ? urlOf(parent) : "/"), { before: s.el });

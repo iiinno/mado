@@ -35,6 +35,9 @@ type Config struct {
 	Devices  []string `json:"devices"`  // 許可する端末名。空なら自分のスマホとこのPC
 }
 
+// program は、mado の本体の場所。
+func program(dir string) string { return filepath.Join(dir, "bin", "mado"+exeExt) }
+
 // version は make が、いちばん新しい v0.1.0 のようなタグから入れる。
 var version = "dev"
 
@@ -47,14 +50,24 @@ func expand(home string, list []string) []string {
 }
 
 func expandOne(home, p string) string {
+	p = filepath.ToSlash(p)
 	if p == "~" || strings.HasPrefix(p, "~/") {
-		return filepath.Clean(home + p[1:])
+		return clean(home + p[1:])
 	}
 	return p
 }
 
-func loadConfig(dir string) (*Config, string, error) {
+// homeDir は、綴りをOSの記録にそろえたホーム。
+func homeDir() (string, error) {
 	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return trueCase(clean(home)), nil
+}
+
+func loadConfig(dir string) (*Config, string, error) {
+	home, err := homeDir()
 	if err != nil {
 		return nil, "", err
 	}
@@ -77,14 +90,10 @@ func loadConfig(dir string) (*Config, string, error) {
 
 func publicHost(ctx context.Context, port int) (string, error) {
 	var st tsStatus
-	if err := localAPI(ctx, "status?peers=false", &st); err != nil {
+	if err := tailscaleStatus(ctx, &st); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s:%d", strings.TrimSuffix(st.Self.DNSName, "."), port), nil
-}
-
-func newFence(dir string, c *Config, home string) *Fence {
-	return &Fence{home: home, roots: c.Roots, hidden: c.Hidden, blocks: []string{filepath.Join(dir, "data")}}
 }
 
 func serve(dir string, c *Config, home string) error {
@@ -125,6 +134,7 @@ func serve(dir string, c *Config, home string) error {
 		}
 	}()
 	access := &Access{hosts: []string{host, c.Listen}, gates: c.Servers, devices: c.Devices, lookup: whois, cache: map[string]cached{}}
+	cleanUpOnExit()
 	log.Printf("https://%s (内部 http://%s)", host, c.Listen)
 	srv := &http.Server{Addr: c.Listen, Handler: access.Wrap(s.Handler()), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	return srv.ListenAndServe()
@@ -185,6 +195,7 @@ func linkTo(p string, fence *Fence, names Names, servers *Servers) (label, u str
 
 func main() {
 	log.SetFlags(0)
+	prepareConsole()
 	ja := cliJa()
 	dir := flag.String("dir", "", tr(ja, "config.json と data を置くフォルダ(既定は bin の1つ上)"))
 	flag.Usage = func() {
@@ -196,6 +207,7 @@ func main() {
   mado mcp               AIのアプリから呼ばれ、標準入出力で道具を渡す(MCP)
   mado setup             このPCで使えるようにして、スマホで読み取るQRコードを出す
   mado serve             サーバーを動かす
+  mado remove            このPCでの公開と自動の開始、AIへの登録をやめる
   mado version           版を表示する`))
 	}
 	flag.Parse()
@@ -207,13 +219,13 @@ func main() {
 		if exe, err = filepath.EvalSymlinks(exe); err != nil {
 			log.Fatal(err)
 		}
-		*dir = filepath.Dir(filepath.Dir(exe))
+		*dir = dirOf(dirOf(exe))
 	}
 	if flag.Arg(0) == "version" {
 		fmt.Println(version)
 		return
 	}
-	if flag.Arg(0) == "ports" { // mado-ports.socket が呼ぶ
+	if flag.Arg(0) == "ports" { // Linuxの mado-ports.socket が呼ぶ
 		all, err := listening()
 		if err != nil {
 			log.Fatal(err)
@@ -244,11 +256,15 @@ func main() {
 			log.Fatal(err)
 		}
 	case "agents":
-		if err := agents(home, filepath.Join(*dir, "bin", "mado"), flag.Arg(1), os.Stdout); err != nil {
+		if err := agents(home, program(*dir), flag.Arg(1), os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 	case "setup":
 		if err := setUp(*dir, c, home); err != nil {
+			log.Fatal("\n✗ " + err.Error())
+		}
+	case "remove":
+		if err := takeDown(*dir, c, home); err != nil {
 			log.Fatal("\n✗ " + err.Error())
 		}
 	default:

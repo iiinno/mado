@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -23,17 +22,13 @@ var (
 	taken  = append([]string{"f", "share", "settings", "localhost", "ai", "~"}, served...)
 )
 
-func under(dir, p string) (string, bool) {
-	return strings.TrimPrefix(strings.TrimPrefix(p, dir), "/"), within(p, dir)
-}
-
 // escape の結果に生の : は残らないので、末尾の :300 はいつも行番号と読める。
 func escape(p string) string {
 	return strings.ReplaceAll((&url.URL{Path: "/" + p}).EscapedPath()[1:], ":", "%3A")
 }
 
 func (n Names) URL(abs string, line int) string {
-	out := "/f" + escape(abs)
+	out := "/f" + escape(slash(abs))
 	if rest, ok := under(n.home, abs); ok {
 		out = strings.TrimSuffix("/~/"+escape(rest), "/")
 	}
@@ -77,11 +72,11 @@ func (n Names) Path(escaped string) (string, int) {
 	first, rest, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
 	switch {
 	case first == "f":
-		return filepath.Clean("/" + rest), line
+		return clean(unslash("/" + rest)), line
 	case first == "~":
-		return filepath.Join(n.home, rest), line
+		return clean(in(n.home, rest)), line
 	case first == "" || n.projects == "" || slices.Contains(taken, first):
 		return "", 0
 	}
-	return filepath.Join(n.projects, first, rest), line
+	return clean(in(n.projects, first+"/"+rest)), line
 }

@@ -94,6 +94,7 @@ type mcp struct {
 	talk, dir  string
 	wait       int
 	keep       *Keeper
+	named      func(string) string
 	links      func([]string) ([]string, error)
 	outMu      sync.Mutex
 	out        io.Writer
@@ -116,9 +117,10 @@ func runMCP(dir string, c *Config, home string, args []string) error {
 	if err != nil {
 		return err
 	}
+	fence := newFence(dir, c, home)
 	talk := make([]byte, 6)
 	rand.Read(talk)
-	m := &mcp{pc: pc, agent: *agent, talk: hex.EncodeToString(talk), dir: cwd, wait: *wait, keep: &Keeper{dir: filepath.Join(dir, "data", "kept")},
+	m := &mcp{pc: pc, agent: *agent, talk: hex.EncodeToString(talk), dir: fence.named(clean(cwd)), named: fence.named, wait: *wait, keep: &Keeper{dir: filepath.Join(dir, "data", "kept")},
 		links: func(p []string) ([]string, error) { return phoneLinks(dir, c, home, p, true) }, out: os.Stdout, calls: map[string]context.CancelFunc{}}
 	return m.listen(os.Stdin)
 }
@@ -326,10 +328,13 @@ func (m *mcp) read(ctx context.Context, a toolArgs) (string, error) {
 }
 
 func (m *mcp) abs(p string) string {
-	if p == "" || filepath.IsAbs(p) {
-		return p
+	if p = filepath.ToSlash(p); p == "" {
+		return ""
 	}
-	return filepath.Join(m.dir, p)
+	if !filepath.IsAbs(p) {
+		p = in(m.dir, p)
+	}
+	return m.named(clean(p))
 }
 
 // await は、答えが届くまで待つ。サーバーが入れ替わっても、質問は残っているので待ち直す。
@@ -369,7 +374,7 @@ func newPC(dir string, c *Config) (*PC, error) {
 	return &PC{c.Listen, (&Server{key: key}).pcKey()}, nil
 }
 
-var errAway = errors.New("mado が動いていません。systemctl --user status mado の結果を利用者に伝えてください")
+var errAway = errors.New("mado が動いていません。mado setup でもう一度動かすよう、利用者に伝えてください")
 
 func (pc *PC) call(ctx context.Context, name string, in, out any) error {
 	var body io.Reader
