@@ -14,11 +14,12 @@ export const applyPref = () => { const st = document.documentElement.style; st.s
 export const night = matchMedia("(prefers-color-scheme: dark)");
 export const isDark = () => (pref.theme ? pref.theme === "dark" : night.matches);
 
+export const PICTURED = new Set(["image", "html", "video"]); // 小さな絵を出せる種類
 // class="b" は、一覧が割れるときに1枚ずつ動く帯。すき間なく並び、背景を持つ
 export function row(e, { where = false, within = "", terms = [], title = "" } = {}) {
   const n = title || base(e.p), at = terms.map((t) => [n.toLowerCase().indexOf(t), t.length]).find(([i]) => i >= 0);
   const name = at ? esc(n.slice(0, at[0])) + "<mark>" + esc(n.slice(at[0], at[0] + at[1])) + "</mark>" + esc(n.slice(at[0] + at[1])) : esc(n);
-  const pic = e.k === "image" ? `<img class="th" src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async">` : badge(e.k);
+  const pic = e.k === "image" || e.k === "video" ? `<img class="th" src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async">` : badge(e.k);
   const sub = within ? `${ago(e.t)} · ${esc(inside(within, dirname(e.p)))}` : where ? `${ago(e.t)} · ${esc(short(dirname(e.p)))}` : e.k === "dir" ? ago(e.t) : `${ago(e.t)} · ${bytes(e.s)}`;
   return `<a class="row b${n[0] === "." ? " dot" : ""}" href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="${e.k}">${pic}<span><b>${name}</b><small>${sub}</small></span></a>`;
 }
@@ -80,7 +81,7 @@ const look = (on) => { if (!on) { store.set("looked", (seenAt = Date.now())); re
 function works(made, code) {
   const more = (e) => (e.more ? `<a class="more b" data-key="more:${esc(dirname(e.p))}" href="${esc(urlOf(dirname(e.p)))}" data-p="${esc(dirname(e.p))}" data-k="dir">同じフォルダにほか${e.more}件</a>` : "");
   const from = (e) => `<small><i data-ago="${e.t}">${ago(e.t)}</i> · ${esc(e.in ? NAMES[e.in] || base(e.in) : short(dirname(e.p)))}</small>`;
-  const big = (e) => { const pic = e.k === "image" || e.k === "html"; return `<a class="work b${pic ? " pic" : ""}" href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="${e.k}">${pic ? `<img src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async">` : ""}<span>${badge(e.k)}<span><b>${esc(e.title || base(e.p))}</b>${from(e)}</span></span>${e.text && !pic ? `<p>${esc(e.text)}</p>` : ""}</a>`; };
+  const big = (e) => { const pic = PICTURED.has(e.k); return `<a class="work b${pic ? " pic" : ""}" href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="${e.k}">${pic ? `<img src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async">` : ""}<span>${badge(e.k)}<span><b>${esc(e.title || base(e.p))}</b>${from(e)}</span></span>${e.text && !pic ? `<p>${esc(e.text)}</p>` : ""}</a>`; };
   const small = (e) => row(e, { where: true, title: e.title }) + more(e);
   const fresh = made.filter((e) => e.t > since), lead = (fresh.length ? fresh : made).slice(0, 4), rest = made.filter((e) => !lead.includes(e));
   const codes = code.map((c) => `<a class="row b" data-key="code:${esc(c.p)}" href="${esc(urlOf(c.p))}" data-p="${esc(c.p)}" data-k="dir">${badge("code")}<span><b>${esc(NAMES[c.p] || base(c.p))}</b><small>${ago(c.t)} · ${c.n}件 · ${esc(c.names.join("、"))}</small></span></a>`);
@@ -101,7 +102,7 @@ export const home = {
     const pins = store.get("pins", []).map((p) => (p.endsWith("/") ? place(p.slice(0, -1), "dir") : place(p, "pin")));
     const top = lines("places", [...d.places.map((e) => place(e.p, "dir")), ...pins], innerWidth >= 700 ? 6 : 3), note = tip(d) + live(d.servers);
     if (!s.shown) s.body.innerHTML = `<div class="sky b"></div><div class="seg b" role="group" aria-label="種類">${GROUPS.map(([k, n]) => `<button data-g="${k}" aria-pressed="${k === group}">${n}</button>`).join("")}</div>
-      <div class="tops"></div><div class="tips"></div><div class="ais"></div><div class="works"></div>${FILL}`;
+      <div class="tops"></div><div class="ais"></div><div class="tips"></div><div class="works"></div>${FILL}`;
     const list = group ? recent(d.recent || []) : works(d.made || [], d.code || []), text = JSON.stringify([group, group ? d.recent : [d.made, d.code], since]);
     this.ais(s, d);
     if (s.drawnTop !== top) { s.drawnTop = top; $(".tops", s.el).innerHTML = top; }

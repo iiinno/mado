@@ -392,7 +392,7 @@ input[type=search]::placeholder { color: var(--text-2); opacity: 1; } input[type
 /* トップ画面。種類の切り替えとフォルダを最初に置き、その下にAIの様子とできたものを続ける */
 .sky { height: var(--s-16); }
 .top { display: flex; align-items: baseline; gap: var(--s-12); margin: 0; padding: var(--s-24) calc(var(--edge) + var(--s-4)) var(--s-12); font-size: var(--t-20); font-weight: 700; line-height: 1.4; } .top small { font-size: var(--t-14); font-weight: 600; color: var(--text-2); }
-.tips:not(:empty) { padding-top: var(--s-8); } .tips .gap:last-child { display: none; }
+.tips:not(:empty) { padding-top: var(--s-12); } .tips .gap:last-child { display: none; }
 .work { position: relative; isolation: isolate; display: block; padding: 0 var(--edge) var(--s-12); color: var(--text); text-decoration: none; -webkit-user-select: none; user-select: none; }
 .work::before { content: ""; position: absolute; z-index: -1; inset: 0 var(--edge) var(--s-12); border-radius: var(--r-28); background: var(--raised); transition: border-radius var(--fast), background-color var(--fade); } .work:active::before { border-radius: 40px; background: var(--action-soft); }
 .work > img { display: block; width: calc(100% - 2 * var(--s-8)); height: 176px; margin: 0 auto; translate: 0 var(--s-8); border-radius: var(--r-20); object-fit: cover; object-position: 50% 0; background: var(--canvas); transition: border-radius var(--fast); } .work:active > img { border-radius: 32px; }

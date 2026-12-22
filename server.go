@@ -35,6 +35,7 @@ type Server struct {
 	data   string
 	thumbs chan struct{}
 	shots  Once
+	stills Once
 	parts  Parts
 
 	desk    *Desk

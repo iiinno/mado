@@ -291,7 +291,7 @@ func (d *Desk) pic(file string) string {
 	if err != nil {
 		return ""
 	}
-	if k := kindOf(n.path); k == KImage && extOf(n.path) != "svg" || k == KHTML {
+	if k := kindOf(n.path); k == KImage && extOf(n.path) != "svg" || k == KHTML || k == KVideo {
 		return "/thumb?p=" + url.QueryEscape(n.path) + "&v=" + strconv.FormatInt(n.info.ModTime().UnixMilli(), 36)
 	}
 	return ""

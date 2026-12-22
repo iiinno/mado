@@ -7,7 +7,9 @@ import android.app.UiModeManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
+import android.Manifest.permission.POST_NOTIFICATIONS
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.verify.domain.DomainVerificationManager
 import android.content.pm.verify.domain.DomainVerificationUserState
 import android.content.res.Configuration
@@ -43,20 +45,20 @@ import android.window.OnBackInvokedDispatcher
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
-import java.net.Authenticator
 import java.net.HttpURLConnection
-import java.net.PasswordAuthentication
 import java.net.URL
 import kotlin.concurrent.thread
 
 private const val ORIGIN = BuildConfig.ORIGIN
 private const val PICK = 1
+private val AI = Regex("t3|claude|chatgpt|openai|codex|gemini|anthropic|cursor|copilot|grok|deepseek|perplexity|termux|discord|slack|telegram", RegexOption.IGNORE_CASE)
 
 class MainActivity : Activity() {
     private lateinit var root: FrameLayout
     private lateinit var web: WebView
     private lateinit var cover: Cover
     private lateinit var link: Link
+    @Volatile private var here = "/" // 今の画面のパス
     private var popup: WebView? = null // 別の窓で開くHTML
     private var full: View? = null // 全画面の動画
     private var fullDone: WebChromeClient.CustomViewCallback? = null
@@ -77,7 +79,7 @@ class MainActivity : Activity() {
         window.setDecorFitsSystemWindows(false)
         root = FrameLayout(this)
         cover = Cover(this)
-        link = Link(applicationContext, ::moved)
+        link = Link.of(this)
         web = page()
         root.addView(web)
         root.addView(cover)
@@ -90,14 +92,21 @@ class MainActivity : Activity() {
         root.postDelayed({ if (cover.visibility != View.VISIBLE) waiting(); root.invalidate() }, 1500)
         if (saved == null) first = urlOf(intent) ?: first
         else if (web.restoreState(saved) != null) loaded = true
-        Authenticator.setDefault(object : Authenticator() {
-            override fun getPasswordAuthentication() = link.node?.takeIf { requestorType == RequestorType.PROXY }?.let { PasswordAuthentication(it.user(), it.token().toCharArray()) }
-        })
+        Notes.channels(this)
+        Check.plan(this)
+        link.attach(way)
     }
 
-    override fun onStart() { super.onStart(); web.onResume(); link.start(); pushApp() }
-    override fun onStop() { super.onStop(); web.onPause(); link.stop() }
-    override fun onDestroy() { super.onDestroy(); popup?.destroy(); web.destroy() }
+    private val way: (Road) -> Unit = ::moved
+    override fun onStart() {
+        super.onStart(); web.onResume(); link.start(); pushApp(); pushPhone()
+        Ear.looking = { here }
+        if (Prefs(this).mode != "off") Ear.hold(this, "screen")
+        Watch.end(this)
+    }
+    // 画面を離れても、AIが動いている間だけは知らせを待つ
+    override fun onStop() { super.onStop(); web.onPause(); Ear.looking = { null }; Watch.begin(this); Ear.drop(this, "screen"); link.stop() }
+    override fun onDestroy() { super.onDestroy(); link.detach(way); popup?.destroy(); web.destroy() }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); web.saveState(out) }
 
     override fun onNewIntent(intent: Intent) {
@@ -164,6 +173,48 @@ class MainActivity : Activity() {
         js("window.mado&&mado.app(${BuildConfig.VERSION_CODE},$linked,${link.node != null})")
     }
 
+    // ---- AIからの知らせと、使っているAIアプリ ----
+    private fun pushPhone() {
+        val p = Prefs(this)
+        val m = JSONObject().put("news", p.mode).put("mins", p.mins).put("mute", p.mode != "off" && !Notes.allowed(this)).put("ai", p.ai.takeIf { it.isNotEmpty() }?.let(::label) ?: "")
+        js("window.mado&&mado.phone($m)")
+    }
+    private fun label(pkg: String) = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrNull()
+    private fun news(data: String) {
+        val p = Prefs(this); val was = p.mode
+        if (data == "ask") p.mode = "auto" else JSONObject(data).let { p.mode = it.optString("mode", p.mode); p.mins = it.optInt("mins", p.mins) }
+        if (was == "off" && p.mode != "off") p.last = -1 // それまでの知らせは出さない
+        if (p.mode != "off" && !Notes.allowed(this)) {
+            if (Build.VERSION.SDK_INT >= 33 && (shouldShowRequestPermissionRationale(POST_NOTIFICATIONS) || !getPreferences(MODE_PRIVATE).getBoolean("asked", false))) { getPreferences(MODE_PRIVATE).edit().putBoolean("asked", true).apply(); requestPermissions(arrayOf(POST_NOTIFICATIONS), 2) }
+            else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+        Check.plan(this)
+        if (p.mode == "off") Ear.drop(this, "screen") else Ear.hold(this, "screen")
+        pushPhone()
+    }
+    override fun onRequestPermissionsResult(code: Int, names: Array<String>, results: IntArray) = pushPhone()
+
+    private fun aiApp(choose: Boolean) {
+        val p = Prefs(this)
+        if (!choose) packageManager.getLaunchIntentForPackage(p.ai)?.let { return startActivity(it) }
+        val apps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).filter { it.activityInfo.packageName != packageName }
+            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }.distinctBy { it.first }
+            .sortedWith(compareBy({ (pkg, name) -> !AI.containsMatchIn("$pkg $name") }, { it.second.lowercase() }))
+        AlertDialog.Builder(this).setTitle("使っているAIアプリ").setItems(apps.map { it.second }.toTypedArray()) { _, i -> p.ai = apps[i].first; pushPhone(); if (!choose) aiApp(false) }.show()
+    }
+
+    // ---- 全画面。横長の動画では、端末を縦に持ったままでも横向きに出す ----
+    private var wideWeb = ""
+    private fun fullscreen(how: String) {
+        wideWeb = how
+        requestedOrientation = if (how == "wide") ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        window.insetsController?.apply {
+            systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (how.isEmpty()) show(WindowInsets.Type.systemBars()) else hide(WindowInsets.Type.systemBars())
+        }
+        root.rootWindowInsets?.let(::fit)
+    }
+
     // ---- 画面の部品 ----
     @SuppressLint("SetJavaScriptEnabled")
     private fun WebView.prepare() {
@@ -195,7 +246,7 @@ class MainActivity : Activity() {
                 if (!isMain) return@addWebMessageListener
                 val m = JSONObject(message.data.orEmpty()); val data = m.optString("data")
                 when (m.optString("type")) {
-                    "ready" -> { root.rootWindowInsets?.let(::fit); pushTones(); pushApp() } // 画面の準備ができた。ここで渡せば取りこぼさない
+                    "ready" -> { root.rootWindowInsets?.let(::fit); pushTones(); pushApp(); pushPhone() } // 画面の準備ができた。ここで渡せば取りこぼさない
                     "back" -> takeBack(data == "true")
                     "haptic" -> performHapticFeedback(if (data == "firm") HapticFeedbackConstants.LONG_PRESS else if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK)
                     "copy" -> clipboard().setPrimaryClip(ClipData.newPlainText("mado", data))
@@ -204,6 +255,10 @@ class MainActivity : Activity() {
                     "settings" -> settings()
                     "theme" -> theme(data)
                     "links" -> linkSettings()
+                    "here" -> here = data
+                    "full" -> fullscreen(data)
+                    "news" -> news(data)
+                    "aiapp" -> aiApp(data == "choose")
                     "own" -> if (Uri.parse(data).host == Uri.parse(ORIGIN).host) servers += data
                 }
             }
@@ -237,6 +292,7 @@ class MainActivity : Activity() {
     }
 
     private inner class Chrome : WebChromeClient() {
+        override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888) // 再生前に、WebViewの灰色の絵を出さない
         override fun onCreateWindow(view: WebView, dialog: Boolean, gesture: Boolean, result: Message): Boolean {
             if (!gesture) return false
             val next = WebView(this@MainActivity)
@@ -300,7 +356,8 @@ class MainActivity : Activity() {
     private fun fit(all: WindowInsets) {
         val bars = all.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         val keys = all.getInsets(WindowInsets.Type.ime()).bottom
-        web.layoutParams = (web.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = keys; leftMargin = bars.left; rightMargin = bars.right }
+        val free = wideWeb == "wide" // 動画は、カメラの穴の横まで使う
+        web.layoutParams = (web.layoutParams as FrameLayout.LayoutParams).apply { topMargin = if (wideWeb == "on") bars.top else 0; bottomMargin = keys; leftMargin = if (free) 0 else bars.left; rightMargin = if (free) 0 else bars.right }
         cover.setPadding(0, bars.top, 0, bars.bottom)
         val d = resources.displayMetrics.density
         insets = bars.top to if (keys > 0) 0 else bars.bottom

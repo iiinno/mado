@@ -7,6 +7,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import jp.mado.core.Core
@@ -15,9 +16,11 @@ import jp.mado.core.Node
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.Authenticator
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
+import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.URI
 import java.util.concurrent.Executors
@@ -37,7 +40,16 @@ sealed interface Road {
  * PCへの道を選ぶ。スマホのTailscaleがオンならそのまま通り、オフならアプリの中だけでTailscaleにつなぐ。
  * どちらでも画面のURLは同じなので、開いていた場所や設定は引き継がれる。
  */
-class Link(context: Context, private val changed: (Road) -> Unit) {
+class Link private constructor(context: Context) {
+    companion object {
+        private var one: Link? = null
+        /** Tailscaleの接続はアプリに1つだけ。画面、知らせ、ファイルの受け渡しが同じものを使う。 */
+        @Synchronized fun of(context: Context) = one ?: Link(context.applicationContext).also { one = it }
+    }
+
+    private var screen: ((Road) -> Unit)? = null
+    /** 回線が替わったとき。つなぎっぱなしの通信は、ここでつなぎ直す。 */
+    var switched: () -> Unit = {}
     private val main = Handler(Looper.getMainLooper())
     private val work = Executors.newSingleThreadExecutor()
     private val net = context.getSystemService(ConnectivityManager::class.java)
@@ -45,13 +57,14 @@ class Link(context: Context, private val changed: (Road) -> Unit) {
     private val address = URI(BuildConfig.ORIGIN)
     private val target = "${address.host}:${address.port}"
 
-    var road: Road = Road.Looking
+    @Volatile var road: Road = Road.Looking
         private set
-    var node: Node? = null
+    @Volatile var node: Node? = null
         private set
     val signedIn get() = Core.signedIn(dir.path)
 
-    private var shown = false
+    private var users = 0 // 使っている相手の数。いなくなると、アプリの中のTailscaleを止める
+    private val shown get() = users > 0
     private var ifname = ""
     private var joining = false
     private var serial = 0 // 古い調べの結果を捨てるための番号
@@ -66,25 +79,49 @@ class Link(context: Context, private val changed: (Road) -> Unit) {
                 if (name == ifname) return@post
                 ifname = name
                 node?.let { n -> work.execute { n.networkChanged(name) } }
+                switched()
                 main.removeCallbacks(again)
                 main.postDelayed(again, 300)
             }
         }
     }
 
+    init {
+        Authenticator.setDefault(object : Authenticator() {
+            override fun getPasswordAuthentication() = node?.takeIf { requestorType == RequestorType.PROXY }?.let { PasswordAuthentication(it.user(), it.token().toCharArray()) }
+        })
+    }
+
+    /** 画面が現れた。裏ですでにつながっていれば、WebViewもその道へ向ける。 */
+    fun attach(tell: (Road) -> Unit) { screen = tell; (road as? Road.Open)?.takeIf { shown }?.let(::go) }
+    fun detach(tell: (Road) -> Unit) { if (screen == tell) screen = null }
+
     fun start() {
-        shown = true
-        main.removeCallbacks(rest)
-        net.registerDefaultNetworkCallback(watch)
+        if (users++ == 0) {
+            main.removeCallbacks(rest)
+            if (node == null) road = Road.Looking // 前に使ったときの答えは古い
+            net.registerDefaultNetworkCallback(watch)
+        }
         decide()
     }
 
-    /** 裏に回ったら、少し待ってからアプリの中のTailscaleを止めて電池を使わないようにする。 */
-    fun stop() {
-        shown = false
+    /** 使う相手がいなくなったら、少し待ってからアプリの中のTailscaleを止めて電池を使わないようにする。 */
+    fun stop(wait: Long = 60_000) {
+        if (--users > 0) return
         net.unregisterNetworkCallback(watch)
         main.removeCallbacks(again)
-        if (road !is Road.Login) main.postDelayed(rest, 60_000)
+        if (road !is Road.Login) main.postDelayed(rest, wait)
+    }
+
+    /** 裏の仕事が、道が決まるのを待つ。つながらないとき、ログインが要るときは null。 */
+    fun await(limit: Long): Proxy? {
+        val end = SystemClock.elapsedRealtime() + limit
+        while (SystemClock.elapsedRealtime() < end) when (road) {
+            is Road.Open -> return proxy
+            is Road.Looking -> Thread.sleep(50)
+            else -> return null
+        }
+        return null
     }
 
     fun decide() {
@@ -152,12 +189,13 @@ class Link(context: Context, private val changed: (Road) -> Unit) {
     private fun set(r: Road) {
         if (r == road) return
         road = r
-        changed(r)
+        screen?.invoke(r)
     }
 
     /** WebViewの通信の道を切り替えてから、画面に知らせる。 */
     private fun go(r: Road.Open) {
-        val done = Runnable { road = r; changed(r) }
+        val done = Runnable { road = r; screen?.invoke(r) }
+        if (screen == null) return done.run() // 画面がなければ、WebViewを起こさない
         val control = ProxyController.getInstance()
         val n = node
         if (n == null) control.clearProxyOverride(main::post, done)

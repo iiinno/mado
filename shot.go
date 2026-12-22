@@ -22,11 +22,11 @@ var browser = sync.OnceValue(func() string {
 	return ""
 })
 
-var errNoBrowser = errors.New("撮影に使えるブラウザがありません")
+var errNoTool = errors.New("絵を作る道具(ブラウザか ffmpeg)がPCにありません")
 
 func (s *Server) shoot(n *Node, dst string) error {
 	if browser() == "" || s.listen == "" {
-		return errNoBrowser
+		return errNoTool
 	}
 	page, note := s.sitePage(n)
 	if page == nil {
@@ -63,7 +63,7 @@ func (o *Once) once(dst string, f func() error) error {
 		return nil
 	}
 	if time.Since(o.fail[dst]) < 10*time.Minute {
-		return errNoBrowser
+		return errNoTool
 	}
 	err := f()
 	if err != nil {
@@ -71,7 +71,7 @@ func (o *Once) once(dst string, f func() error) error {
 			o.fail = map[string]time.Time{}
 		}
 		o.fail[dst] = time.Now()
-		if !errors.Is(err, errNoBrowser) {
+		if !errors.Is(err, errNoTool) {
 			log.Printf("撮影: %v", err)
 		}
 	}

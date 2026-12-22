@@ -472,7 +472,7 @@ const nameOf = (s) => (s.kind === "settings" ? "設定" : s.kind === "ai" ? ai.n
 let shownName = null;
 function setBar(s, dir) {
   if (fullOn && fullOn !== s) goFull(false);
-  tell(); bar.classList.toggle("home", !s.key);
+  tell(); native?.send("here", location.pathname); bar.classList.toggle("home", !s.key);
   const path = s.key, name = nameOf(s), dot = isFile(path) ? name.lastIndexOf(".") : -1;
   bar.classList.remove("away");
   $("#b-up").classList.toggle("none", !path);
@@ -724,7 +724,7 @@ const actions = {
   wide: () => { const s = top(); s.setWide(!s.wide); tick(); }, errs: () => errSheet(top()),
   copyerrs: () => { const s = top(); copy(errText(s)); }, clearerrs: () => { const s = top(); s.errs = []; s.showErrs(); },
   stop: async () => { const s = top(), d = s.doc; try { await post("/api/run", { dir: d.dir, name: d.own, stop: true }); toast("止めました"); s.load(); } catch (e) { toast(e.message); } },
-  send: () => ai.send(top()), redo: () => ai.redo(top()), copyanswer: () => copy(ai.answer(top())), aiapp: () => native.send("aiapp"), news: () => native.send("news", "ask"),
+  send: () => ai.send(top()), redo: () => ai.redo(top()), copyanswer: () => copy(ai.answer(top())), aiapp: () => native.send("aiapp"), chooseai: () => native.send("aiapp", "choose"), news: () => native.send("news", "ask"),
   next: () => turn(1), prev: () => turn(-1),
   reload: () => { const s = top(); s.errs = []; s.showErrs?.(); s.frame ? (s.frame.src = s.doc.at + s.where) : s.load(); },
   copylocal: () => copy("http://localhost" + top().key + (top().where || "")), sharelocal: () => shareURL(location.href, nameOf(top())),
@@ -883,7 +883,7 @@ document.addEventListener("click", (e) => {
   else if (el.closest(".act")) putAway();
 });
 // 見た目の画像を作れなかったときは、画像なしの札にする
-document.addEventListener("error", (e) => e.target.matches?.(".work img, .see img") && e.target.remove(), true);
+document.addEventListener("error", (e) => { const el = e.target; if (el.matches?.(".work img, .see img")) el.remove(); else if (el.matches?.('.row[data-k="video"] img')) el.outerHTML = badge("video"); }, true); // 絵を作れなかったもの
 // 長押しで、行き先をのぞき見る。右クリックでは、最初から残して出す
 const hold = holder({
   show(el, box) {

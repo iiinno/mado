@@ -1,7 +1,7 @@
 import { $, $$, esc, base, dirname, urlOf, rawURL, thumbURL, icon, store, ago, toast, api, post, native } from "./util.js";
 import { badge } from "./shapes.js";
 import { spring, reduced, tick } from "./motion.js";
-import { row, short, placeName, flash } from "./views.js";
+import { PICTURED, row, short, placeName, flash } from "./views.js";
 
 // AIの様子と、AIからの質問。PCから届いた今の様子を1つだけ持ち、トップ画面とAIの画面が同じものを描く
 export const isAI = (k) => /^:ai\b/.test(k);
@@ -65,9 +65,8 @@ async function drawJob(s, j) {
 const toAI = (text) => (native ? `<button class="btn wide" data-act="aiapp">${icon("out")}${text}</button>` : "");
 
 // ---- 質問。案の中身を見比べて選び、ことばを添えて送る ----
-const PIC = { image: 1, html: 1 };
 function choice(c, it, i, picked) {
-  const on = picked.has(it.name), pic = PIC[it.k] ? `<img src="${esc(it.k === "image" ? rawURL(it.p, it.t) : thumbURL(it))}" alt="" loading="lazy">` : "";
+  const on = picked.has(it.name), pic = PICTURED.has(it.k) ? `<img src="${esc(it.k === "image" ? rawURL(it.p, it.t) : thumbURL(it))}" alt="" loading="lazy">` : "";
   const see = it.p ? `<a class="see${pic ? "" : " flat"}" href="${esc(urlOf(it.p))}" data-p="${esc(it.p)}" data-k="${it.k}">${pic}${badge(it.k)}<span>開いて見る</span></a>` : "";
   return `<div class="choice b" data-n="${i}">${see}${c.ask ? `<button class="pickb" role="${c.many ? "checkbox" : "radio"}" aria-checked="${on}" data-pick="${esc(it.name)}"><i>${icon("check")}</i><b>${esc(it.name)}</b></button>` : `<p class="pickb"><b>${esc(it.name)}</b></p>`}</div>`;
 }

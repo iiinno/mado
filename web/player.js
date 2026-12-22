@@ -1,4 +1,4 @@
-import { $, esc, base, bytes, rawURL, icon, store, toast } from "./util.js";
+import { $, esc, base, bytes, rawURL, thumbURL, icon, store, toast } from "./util.js";
 import { spring, reduced, tick, FAST } from "./motion.js";
 
 // 動画の再生。左右を2回たたくと10秒ずつ動き、長押しの間だけ2倍になる。全画面にすると、横長の動画は画面も横になる
@@ -6,7 +6,7 @@ const time = (t) => { t = Math.max(0, t | 0); const h = (t / 3600) | 0, m = ((t 
 const SPEEDS = [1, 1.25, 1.5, 2, 0.5];
 
 export function mount(s, d, full) {
-  s.body.innerHTML = `<div class="film on"><video playsinline preload="metadata" src="${esc(rawURL(d.p, d.v))}"></video><div class="tap" role="button" aria-label="操作を出す"></div><output class="jump" aria-hidden="true"></output>
+  s.body.innerHTML = `<div class="film on"><video playsinline preload="metadata" src="${esc(rawURL(d.p, d.v))}" poster="${esc(thumbURL({ p: d.p, t: parseInt(d.v || "0", 36) || 0 }))}"></video><div class="tap" role="button" aria-label="操作を出す"></div><output class="jump" aria-hidden="true"></output>
     <div class="ctl"><button class="ib full" data-act="full" aria-label="全画面">${icon("full")}</button>
       <div class="mid"><button class="ib" data-j="-10" aria-label="10秒戻る">${icon("back10")}</button><button class="play" aria-label="再生">${icon("play")}</button><button class="ib" data-j="10" aria-label="10秒進む">${icon("fwd10")}</button></div>
       <div class="low"><span class="now">0:00</span><input type="range" min="0" max="1" step="any" value="0" aria-label="再生位置"><span class="all">–:––</span><button class="rate" aria-label="再生の速さ">1×</button></div></div></div>

@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	_ "image/gif"
@@ -10,7 +14,9 @@ import (
 	_ "image/png"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -28,12 +34,12 @@ func (s *Server) handleThumb(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	page := kindOf(n.path) == KHTML
-	if n.info.IsDir() || kindOf(n.path) != KImage && !page {
+	kind := kindOf(n.path)
+	if n.info.IsDir() || kind != KImage && kind != KHTML && kind != KVideo {
 		http.NotFound(w, r)
 		return
 	}
-	if !page && (n.info.Size() < 24<<10 || extOf(n.path) == "svg") {
+	if kind == KImage && (n.info.Size() < 24<<10 || extOf(n.path) == "svg") {
 		rawHeaders(w)
 		serveFile(w, r, n, inert)
 		return
@@ -41,14 +47,17 @@ func (s *Server) handleThumb(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256([]byte(n.real + "\x00" + fileVersion(n.info)))
 	cache := filepath.Join(s.data, "thumbs", hex.EncodeToString(sum[:16])+".jpg")
 	if _, err := os.Stat(cache); err != nil {
-		if page {
+		switch kind {
+		case KHTML:
 			err = s.shots.once(cache, func() error { return s.shoot(n, cache) })
-		} else {
+		case KVideo:
+			err = s.stills.once(cache, func() error { return still(r.Context(), n.real, cache) })
+		default:
 			s.thumbs <- struct{}{}
 			err = makeThumb(n.real, cache)
 			<-s.thumbs
 		}
-		if err != nil && page {
+		if err != nil && kind != KImage {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
@@ -61,6 +70,26 @@ func (s *Server) handleThumb(w http.ResponseWriter, r *http.Request) {
 	// URLに版(v)が入っているので、長く保存させてよい。
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	http.ServeFile(w, r, cache)
+}
+
+// still は、動画から1枚を取り出す。真っ黒な出だしを避けて、初めの2秒ほどから絵のある場面を選ぶ。
+func still(ctx context.Context, src, dst string) error {
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 8*time.Second)
+	defer stop()
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-threads", "2", "-i", "file:"+src, "-an", "-sn",
+		"-vf", "scale='min(960,iw)':-2,thumbnail=50", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-")
+	var pic, note bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &pic, &note
+	if err := cmd.Run(); errors.Is(err, exec.ErrNotFound) {
+		return errNoTool
+	} else if err != nil {
+		return fmt.Errorf("動画から絵を取り出せません: %w %s", err, oneLine(note.String(), 200))
+	}
+	img, _, err := image.Decode(&pic)
+	if err != nil {
+		return err
+	}
+	return saveThumb(img, dst)
 }
 
 func makeThumb(src, dst string) error {
@@ -83,6 +112,10 @@ func makeThumb(src, dst string) error {
 	if err != nil {
 		return err
 	}
+	return saveThumb(img, dst)
+}
+
+func saveThumb(img image.Image, dst string) error {
 	b := img.Bounds()
 	scale := min(1, float64(thumbSize)/float64(min(b.Dx(), b.Dy())), 1200/float64(max(b.Dx(), b.Dy())))
 	out := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(b.Dx())*scale)), max(1, int(float64(b.Dy())*scale))))
