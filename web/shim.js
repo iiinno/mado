@@ -1,7 +1,7 @@
 (() => {
   // 開くHTMLの中で、最初に動く。root があれば隔離して開いた手元のHTML、port があれば開発サーバーの画面。
   // 公開したサイトやPCのブラウザで見たときと同じように動くよう、足りないものを補う
-  const me = document.currentScript, { root, at, port, gates } = me.dataset, own = location.origin, real = location.href.split("#")[0]; me.remove();
+  const me = document.currentScript, { root, at, port, gates, kept = "{}", quiet } = me.dataset, own = location.origin, real = location.href.split("#")[0], added = me.textContent.split("\n").length - 1; me.remove();
   // 開発サーバーの画面が localhost の別のポートと話すときは、同じ窓口を通す
   const LOCAL = /^(https?|wss?):\/\/([\w.-]+|\[::1\]):(\d+)(?=[/?#]|$)/i, near = (h) => /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i.test(h);
   const side = (u) => {
@@ -31,11 +31,21 @@
   } else {
   // 隔離中は、触れただけで例外になる
   const mk = () => { const m = new Map(); return { getItem: (k) => m.get(k + "") ?? null, setItem: (k, v) => void m.set(k + "", v + ""), removeItem: (k) => void m.delete(k + ""), clear: () => m.clear(), key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; } }; };
-  for (const n of ["localStorage", "sessionStorage"]) def(window, n, { value: mk() });
+  def(window, "sessionStorage", { value: mk() });
+  // localStorage に書いたものはPCに残す。変わった分だけを、少し待ってまとめて送る
+  const kit = new Map(Object.entries(JSON.parse(kept))), sent0 = window.fetch, up = (body, last) => sent0(real, { method: "POST", body: JSON.stringify(body), keepalive: !!last && JSON.stringify(body).length < 6e4 });
+  let set = {}, wipe = false, late; const push = (last) => { clearTimeout(late); late = 0; if (!wipe && !Object.keys(set).length) return; const body = { set, wipe }; set = {}; wipe = false; up(body, last).then((r) => { if (!r.ok) r.text().then((t) => say1("full", t)); }, () => { set = { ...body.set, ...set }; wipe ||= body.wipe; if (!last) late = setTimeout(push, 3000); }); };
+  const say1 = (mado, text) => parent !== window && parent.postMessage({ mado, text }, "*"), note = (k, v) => { if (quiet !== undefined) return; set[k] = v; late ||= setTimeout(push, 250); };
+  const box = { getItem: (k) => kit.get(k + "") ?? null, setItem: (k, v) => { if (kit.get(k += "") === (v += "")) return; kit.set(k, v); note(k, v); }, removeItem: (k) => { if (kit.delete(k + "")) note(k + "", null); }, clear: () => { kit.clear(); set = {}; wipe = true; late ||= setTimeout(push, 250); }, key: (i) => [...kit.keys()][i] ?? null };
+  // localStorage.名前 = 値 という書き方でも使えるようにする
+  def(window, "localStorage", { value: new Proxy(box, { get: (o, k) => (k === "length" ? kit.size : k in o || typeof k !== "string" ? o[k] : kit.get(k)), set: (o, k, v) => (box.setItem(k, v), true), deleteProperty: (o, k) => (box.removeItem(k), true), has: (o, k) => k in o || kit.has(k), ownKeys: () => [...kit.keys()], getOwnPropertyDescriptor: (o, k) => (kit.has(k) ? { value: kit.get(k), enumerable: true, configurable: true, writable: true } : undefined) }) });
+  addEventListener("pagehide", () => push(true)); document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && push(true));
+  // ページから、AIへ答えを送る口
+  def(window, "mado", { writable: true, value: { send: (v) => up({ send: v === undefined ? null : v }).then(async (r) => { if (!r.ok) throw new Error(await r.text()); const { heard } = await r.json(); say1("sent", heard ? "1" : ""); return heard; }) } });
   const jar = new Map();
   def(document, "cookie", { get: () => [...jar].map(([k, v]) => k + "=" + v).join("; "), set(c) { const [kv, ...o] = String(c).split(";"), i = kv.indexOf("="), k = kv.slice(0, i).trim(); /max-age=(0|-)|expires=.*19[67]\d/i.test(o.join(";")) ? jar.delete(k) : jar.set(k, kv.slice(i + 1).trim()); } });
-  const never = new Promise(() => {}), quiet = { addEventListener() {}, removeEventListener() {} };
-  def(navigator, "serviceWorker", { value: { ...quiet, controller: null, ready: never, register: () => never, getRegistration: async () => undefined, getRegistrations: async () => [] } });
+  const never = new Promise(() => {}), mute = { addEventListener() {}, removeEventListener() {} };
+  def(navigator, "serviceWorker", { value: { ...mute, controller: null, ready: never, register: () => never, getRegistration: async () => undefined, getRegistrations: async () => [] } });
   }
 
   // スクリプトからの読み込み
@@ -65,10 +75,28 @@
     else if (u !== raw) { e.preventDefault(); a.target === "_blank" ? open(u) : (location.href = u); }
   });
 
+  // 端まで動いた枠が指を抱え込むと、ページが進まなくなる。重ねて出した窓のほかは、続きを外のページへ渡す
+  addEventListener("touchstart", (e) => {
+    const held = []; let n = e.target.nodeType === 1 ? e.target : e.target.parentElement;
+    for (; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const st = getComputedStyle(n); if (st.position === "fixed" || n.localName === "dialog") return;
+      if (st.overscrollBehaviorY !== "auto" && /auto|scroll/.test(st.overflowY)) held.push(n);
+    }
+    for (const x of held) x.style.setProperty("overscroll-behavior-y", "auto", "important");
+  }, { passive: true, capture: true });
+
   // 読んでいる位置を親の画面へ伝え、更新で読み直しても同じ位置に戻す
   if (parent === window) return;
   const post = (m) => parent.postMessage(m, "*"), box = () => document.scrollingElement || document.documentElement, room = () => box().scrollHeight - innerHeight;
-  let t; const say = () => { t = 0; post({ mado: "at", y: scrollY, end: room() > 80 && scrollY > room() - 8, ...(port && { port, to: location.pathname + location.search + location.hash, title: document.title }) }); }, soon = () => (t ||= setTimeout(say, 200));
+  // ページの中の誤りを、親の画面に集める。PCの開発者ツールを開かなくても、AIにそのまま渡せる
+  // 場所は、元のファイルの行で示す。足したスクリプトの分の行と、開くための一時的なURLを除く
+  const tidy = (s) => String(s).replaceAll(real, "\0").replace(/\0:(\d+)/g, (_, n) => "\0:" + Math.max(1, n - added)).replaceAll("\0", decodeURI(real)).replaceAll(own + (root || ""), "").replaceAll(own, "");
+  const wrong = (kind, text, at = "") => { text = tidy(text); at = tidy(at); post({ mado: "err", kind, text: text.slice(0, 2000), at: text.includes(at) ? "" : at.slice(0, 300) }); };
+  addEventListener("error", (e) => { const el = e.target; el !== window && el?.localName ? wrong("load", `<${el.localName}> を読み込めません: ${String(el.src || el.href || "").replace(own, "")}`) : wrong("error", e.error?.stack || e.message, e.filename ? `${e.filename}:${e.lineno}:${e.colno}` : ""); }, true);
+  addEventListener("unhandledrejection", (e) => wrong("error", e.reason?.stack || e.reason));
+  const error0 = console.error; console.error = (...a) => { error0.apply(console, a); wrong("log", a.map((x) => (x instanceof Error ? x.stack : typeof x === "object" ? (() => { try { return JSON.stringify(x); } catch { return String(x); } })() : String(x))).join(" ")); };
+  const fetch1 = window.fetch; window.fetch = (...a) => { const name = String(a[0]?.url || a[0]).replace(own, ""); return fetch1(...a).then((r) => { if (r.status >= 400) wrong("net", `${a[1]?.method || a[0]?.method || "GET"} ${name} → ${r.status}`); return r; }, (e) => { if (e?.name !== "AbortError") wrong("net", `${name} → ${e?.message || e}`); throw e; }); };
+  let t; const say = () => { t = 0; post({ mado: "at", y: scrollY, end: room() > 80 && scrollY > room() - 8, title: document.title, ...(port && { port, to: location.pathname + location.search + location.hash }) }); }, soon = () => (t ||= setTimeout(say, 200));
   addEventListener("scroll", soon, { passive: true });
   for (const n of port ? ["pushState", "replaceState"] : ["pushState"]) { const f = history[n]; history[n] = function (...a) { f.apply(this, a); port ? soon() : say(); }; }
   for (const n of ["popstate", "pageshow", ...(port ? ["load", "hashchange"] : [])]) addEventListener(n, say); // 枠の中で進んだら、「戻る」を受け持つように伝える

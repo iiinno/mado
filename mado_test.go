@@ -57,7 +57,7 @@ func setup(t *testing.T) (home string, srv *Server, h http.Handler) {
 		}
 	}
 	f := &Fence{home: home, roots: []string{home}, hidden: []string{home + "/.t3/scratch"}, blocks: []string{home + "/data"}}
-	srv = &Server{servers: newServers(f, []int{8601, 8602}, home+"/servers.json", func() ([]Port, error) { return nil, nil }), fence: f, names: Names{home, home + "/p"}, index: newIndex(f, []string{home, home + "/.t3/scratch"}, []string{"node_modules"}, home+"/p"), key: make([]byte, 32), data: home + "/data", thumbs: make(chan struct{}, 1)}
+	srv = &Server{desk: newDesk(f, Names{home, home + "/p"}, home+"/data/desk.json"), keep: &Keeper{dir: home + "/data/kept"}, servers: newServers(f, []int{8601, 8602}, home+"/servers.json", func() ([]Port, error) { return nil, nil }), fence: f, names: Names{home, home + "/p"}, index: newIndex(f, []string{home, home + "/.t3/scratch"}, []string{"node_modules"}, home+"/p"), key: make([]byte, 32), data: home + "/data", thumbs: make(chan struct{}, 1)}
 	web, _ := fs.Sub(embedded, "web")
 	if err := srv.prepareWeb(web); err != nil {
 		t.Fatal(err)

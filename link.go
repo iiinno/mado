@@ -19,8 +19,8 @@ type Names struct{ home, projects string }
 
 // サーバーが自分で使う名前。同じ名前のプロジェクトは /~/ の形で表す。
 var (
-	served = []string{"a", "v", "api", "raw", "view", "thumb", "sw.js", "manifest.webmanifest", "mado.apk", "favicon.ico"}
-	taken  = append([]string{"f", "share", "settings", "localhost", "~"}, served...)
+	served = []string{"a", "v", "api", "raw", "view", "thumb", "sw.js", "manifest.webmanifest", "mado.apk", "favicon.ico", "pc"}
+	taken  = append([]string{"f", "share", "settings", "localhost", "ai", "~"}, served...)
 )
 
 func under(dir, p string) (string, bool) {

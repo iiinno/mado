@@ -1,6 +1,7 @@
 import { $, $$, asset, esc, base, dirname, urlOf, rawURL, thumbURL, icon, byName, store, ago, bytes, toast, api, getDoc, native, localOf } from "./util.js";
 import { flip, spring, reduced } from "./motion.js";
 import { badge } from "./shapes.js";
+import { brief, desk } from "./desk.js";
 
 export const HOME = document.body.dataset.home;
 let NAMES = store.get("home", {}).names || {};
@@ -14,8 +15,8 @@ export const night = matchMedia("(prefers-color-scheme: dark)");
 export const isDark = () => (pref.theme ? pref.theme === "dark" : night.matches);
 
 // class="b" は、一覧が割れるときに1枚ずつ動く帯。すき間なく並び、背景を持つ
-export function row(e, { where = false, within = "", terms = [] } = {}) {
-  const n = base(e.p), at = terms.map((t) => [n.toLowerCase().indexOf(t), t.length]).find(([i]) => i >= 0);
+export function row(e, { where = false, within = "", terms = [], title = "" } = {}) {
+  const n = title || base(e.p), at = terms.map((t) => [n.toLowerCase().indexOf(t), t.length]).find(([i]) => i >= 0);
   const name = at ? esc(n.slice(0, at[0])) + "<mark>" + esc(n.slice(at[0], at[0] + at[1])) + "</mark>" + esc(n.slice(at[0] + at[1])) : esc(n);
   const pic = e.k === "image" ? `<img class="th" src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async">` : badge(e.k);
   const sub = within ? `${ago(e.t)} · ${esc(inside(within, dirname(e.p)))}` : where ? `${ago(e.t)} · ${esc(short(dirname(e.p)))}` : e.k === "dir" ? ago(e.t) : `${ago(e.t)} · ${bytes(e.s)}`;
@@ -47,19 +48,23 @@ const endCrumbs = (s) => { const c = $(".crumbs", s.el); if (c) c.scrollLeft = c
 // ---- ホーム ----
 let group = "";
 const GROUPS = [["", "すべて"], ["doc", "文書"], ["web", "HTML"], ["media", "画像・動画"], ["code", "コード"]];
-const keyed = (s) => () => $$(".list > .b", s.el).map((el) => [el.dataset.key || el.dataset.p, el]);
+const keyed = (s) => () => $$(".list > .b, .works > .b[data-p]", s.el).map((el) => [el.dataset.key || el.dataset.p, el]);
 
 // 導入と更新の案内。いま役に立つものを1つだけ、トップの先頭に出す
-let phone = null; // アプリの版と、リンクをアプリで開く設定が済んでいるか
-export const setPhone = (v, links, own) => (v === undefined ? phone : (phone = { v, links, own }));
+let phone = null; // アプリの版、リンクをアプリで開く設定が済んでいるか、通知の設定
+export const setPhone = (v, links, own, more) => { if (v === undefined) return phone; setPhone.last = [v, links, own]; return (phone = { ...phone, v, links, own, ...more }); };
+setPhone.last = [];
 function tip(d) {
   const card = (id, ic, head, text, go) => (store.get("shut", []).includes(id) ? "" : `<div class="tip b" data-tip="${id}">${icon(ic)}<span><b>${head}</b><small>${text}</small></span><div>${go}<button data-shut>あとで</button></div></div>`);
   if (!native) return d.app && /Android/.test(navigator.userAgent) ? card("app", "save", "アプリを入れる", "Tailscaleがオフのときも、そのまま開けるようになります。", `<a class="btn" href="/mado.apk" download>入れる</a>`) : "";
   if (!phone) return "";
   if (d.app > phone.v) return card("v" + d.app, "save", "新しいバージョンがあります", "設定と読みかけの場所は残ります。", `<a class="btn" href="/mado.apk" download>更新する</a>`);
+  if (phone.links && phone.news === "off" && d.agents) return card("news", "bell", "終わったら知らせる", "長い作業が終わったときと、AIが答えを待っているときだけ知らせます。", `<button class="btn" data-act="news">知らせを受け取る</button>`);
   return phone.links ? "" : card("links", "link", "リンクをこのアプリで開く", "次の画面で「リンクを追加」を押し、PCの名前にチェックを入れます。", `<button class="btn" data-act="links">設定を開く</button>`);
 }
 
+// package.json の命令。押すとPCで動き、画面が立ち上がったらそのまま開く
+export const scriptRows = (dir, list) => list.map((x) => `<button class="row b" data-key="run:${esc(x.name)}" data-run="${esc(x.name)}" data-dir="${esc(dir)}" data-on="${x.on}">${badge(x.on ? "stop" : "start")}<span><b>${esc(x.name)}${x.on ? " を止める" : ""}</b><small>${esc(x.cmd)}</small></span></button>`).join("");
 // 動いている開発サーバー。押すと、その画面がそのまま開く
 // サーバーが1つなら大きな札、いくつも動いていれば行にまとめ、最近のファイルを画面の下へ追いやらない
 const live = (list = []) => (list.length ? `<div class="lives">` + list.map((e) => {
@@ -67,39 +72,58 @@ const live = (list = []) => (list.length ? `<div class="lives">` + list.map((e) 
   return list.length > 1 ? a("row", `${badge("server")}<span><b>${name}</b><small>${at}</small></span>`) : a("big", `<span><em>動いているサーバー</em><b>${name}</b><small>${at}</small></span>${badge("server")}`);
 }).join("") + `</div><div class="gap b"></div>` : "");
 
+// 前にこの画面を見た時刻。これより新しいものに印を付ける
+let since = store.get("looked", Date.now() - 864e5), seenAt = Date.now();
+const look = (on) => { if (!on) { store.set("looked", (seenAt = Date.now())); return; } if (Date.now() - seenAt > 3e5) since = store.get("looked", since); };
+
+// できたもの。文書は書き出しを、画面と画像は見た目を、そのまま並べる
+function works(made, code) {
+  const more = (e) => (e.more ? `<a class="more b" data-key="more:${esc(dirname(e.p))}" href="${esc(urlOf(dirname(e.p)))}" data-p="${esc(dirname(e.p))}" data-k="dir">同じフォルダにほか${e.more}件</a>` : "");
+  const from = (e) => `<small><i data-ago="${e.t}">${ago(e.t)}</i> · ${esc(e.in ? NAMES[e.in] || base(e.in) : short(dirname(e.p)))}</small>`;
+  const big = (e) => { const pic = e.k === "image" || e.k === "html"; return `<a class="work b${pic ? " pic" : ""}" href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="${e.k}">${pic ? `<img src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async">` : ""}<span>${badge(e.k)}<span><b>${esc(e.title || base(e.p))}</b>${from(e)}</span></span>${e.text && !pic ? `<p>${esc(e.text)}</p>` : ""}</a>`; };
+  const small = (e) => row(e, { where: true, title: e.title }) + more(e);
+  const fresh = made.filter((e) => e.t > since), lead = (fresh.length ? fresh : made).slice(0, 4), rest = made.filter((e) => !lead.includes(e));
+  const codes = code.map((c) => `<a class="row b" data-key="code:${esc(c.p)}" href="${esc(urlOf(c.p))}" data-p="${esc(c.p)}" data-k="dir">${badge("code")}<span><b>${esc(NAMES[c.p] || base(c.p))}</b><small>${ago(c.t)} · ${c.n}件 · ${esc(c.names.join("、"))}</small></span></a>`);
+  if (!made.length && !code.length) return `<div class="empty b" data-key="empty"><h1>新しいファイルはありません</h1><p>この14日間に作られた文書、画面、画像をここに並べます。</p></div>`;
+  return (lead.length ? `<h2 class="top b">できたもの${fresh.length ? `<small>前に見てから${fresh.length}件</small>` : ""}</h2>` + lead.map(big).join("") : "") +
+    (rest.length ? `<div class="gap b"></div><div class="list">${rest.map(small).join("")}</div>` : "") + (codes.length ? `<h2 class="top b">コードの変更</h2><div class="list">${codes.join("")}</div>` : "");
+}
+function recent(list) {
+  const more = (e) => (e.more ? `<a class="more b" data-key="more:${esc(dirname(e.p))}" href="${esc(urlOf(dirname(e.p)))}" data-p="${esc(dirname(e.p))}" data-k="dir">同じフォルダにほか${e.more}件</a>` : "");
+  return `<h2 class="top b">最近の変更</h2>` + (list.length ? `<div class="list">${list.map((e) => row(e, { where: true }) + more(e)).join("")}</div>` : `<div class="empty b" data-key="empty"><h1>該当するファイルはありません</h1><p>この60日間に変わったファイルを表示します。</p></div>`);
+}
+
 export const home = {
   sketch(s) { const d = store.get("home"); if (d && !group) this.draw(s, d); },
   draw(s, d) {
     NAMES = d.names;
-    const more = (e) => (e.more ? `<a class="more b" data-key="more:${esc(dirname(e.p))}" href="${esc(urlOf(dirname(e.p)))}" data-p="${esc(dirname(e.p))}" data-k="dir">同じフォルダにほか${e.more}件</a>` : "");
     const place = (p, k) => `<a href="${esc(urlOf(p))}" data-p="${esc(p)}" data-k="${k}">${badge(k)}<span>${esc(NAMES[p] || base(p))}</span></a>`;
     const pins = store.get("pins", []).map((p) => (p.endsWith("/") ? place(p.slice(0, -1), "dir") : place(p, "pin")));
-    const [first, ...rest] = d.recent;
-    const big = first ? `<a class="big b" data-key="${esc(first.p)}" href="${esc(urlOf(first.p))}" data-p="${esc(first.p)}" data-k="${first.k}"><span><em>${ago(first.t)}</em><b>${esc(base(first.p))}</b><small>${esc(short(dirname(first.p)))}</small></span>${first.k === "image" ? `<img class="th" src="${esc(thumbURL(first))}" alt="" decoding="async">` : badge(first.k)}</a>` + more(first) : "";
-    const list = first ? rest.map((e) => row(e, { where: true }) + more(e)).join("") :
-      `<div class="empty b" data-key="empty"><h1>該当するファイルはありません</h1><p>この60日間に変わったファイルを表示します。</p></div>`;
-    const top = lines("places", [...d.places.map((e) => place(e.p, "dir")), ...pins], innerWidth >= 700 ? 6 : 3);
-    const note = tip(d) + live(d.servers), text = JSON.stringify([d.recent.map((e) => [e.p, e.t, e.more]), top, note]);
+    const top = lines("places", [...d.places.map((e) => place(e.p, "dir")), ...pins], innerWidth >= 700 ? 6 : 3), note = tip(d) + live(d.servers);
+    if (!s.shown) s.body.innerHTML = `<div class="sky b"></div><div class="seg b" role="group" aria-label="種類">${GROUPS.map(([k, n]) => `<button data-g="${k}" aria-pressed="${k === group}">${n}</button>`).join("")}</div>
+      <div class="tops"></div><div class="tips"></div><div class="ais"></div><div class="works"></div>${FILL}`;
+    const list = group ? recent(d.recent || []) : works(d.made || [], d.code || []), text = JSON.stringify([group, group ? d.recent : [d.made, d.code], since]);
+    this.ais(s, d);
+    if (s.drawnTop !== top) { s.drawnTop = top; $(".tops", s.el).innerHTML = top; }
+    const tips = $(".tips", s.el); if (s.drawnNote !== note) { s.drawnNote = note; tips.innerHTML = note; }
     if (text === s.shown) { // 中身は同じ。「3分前」などの文字だけを進める
-      const em = $(".big[data-key] em", s.el); if (em) em.textContent = ago(first.t);
-      for (const e of rest) { const m = $(`.row[data-p="${CSS.escape(e.p)}"] small`, s.el); if (m) m.textContent = `${ago(e.t)} · ${short(dirname(e.p))}`; }
+      for (const m of $$("[data-ago]", s.el)) m.textContent = ago(+m.dataset.ago);
       return;
     }
     const known = s.shown; s.shown = text;
-    if (!known) {
-      s.body.innerHTML = `<header class="hero b"><h1>最近の変更</h1></header><div class="tips">${note}</div>
-        <div class="seg b" role="group" aria-label="種類">${GROUPS.map(([k, n]) => `<button data-g="${k}" aria-pressed="${k === group}">${n}</button>`).join("")}</div>
-        <div class="lead">${big}</div><div class="gap b"></div><div class="tops">${top}</div><div class="gap b"></div>
-        <div class="list">${list}</div>${FILL}`;
-      return;
-    }
-    $(".tops", s.el).innerHTML = top; const tips = $(".tips", s.el); if (tips.innerHTML !== note) tips.innerHTML = note;
-    const lead = $(".lead", s.el), was = lead.firstChild?.dataset.p;
-    lead.innerHTML = big;
-    if (first && first.p !== was && !reduced()) lead.firstChild.animate([{ scale: 0.94, opacity: 0 }, { scale: 1, opacity: 1 }], spring(380, 0.8));
-    const fresh = flip(keyed(s), () => { $(".list", s.el).innerHTML = list; });
+    if (!known) { $(".works", s.el).innerHTML = list; return; }
+    const fresh = flip(keyed(s), () => { $(".works", s.el).innerHTML = list; });
     if (!s.switched) for (const el of fresh) if (el.dataset.k) flash(el);
     s.switched = false;
+  },
+  // AIの様子だけは、PCから届くたびに描き直す
+  ais(s, d = store.get("home", {})) {
+    const box = $(".ais", s.el); if (!box) return;
+    const html = group ? "" : brief(since) || (d.agents === false && !store.get("shut", []).includes("agents") ? `<div class="tip b" data-tip="agents">${badge("run")}<span><b>AIの様子をここに出す</b><small>動いているか、終わったか、答えを待っているかが分かります。PCで次の命令を実行します。</small></span><div><button class="btn" data-copytext="mado agents on">命令をコピー</button><button data-shut>あとで</button></div></div>` : "");
+    if (html === s.drawnAI) return;
+    const had = s.drawnAI !== undefined; s.drawnAI = html;
+    if (!had) return void (box.innerHTML = html);
+    flip(() => $$(".b[data-key], .works > .b, .works .list > .b", s.el).map((el) => [el.dataset.key || el.dataset.p || el.textContent, el]), () => { box.innerHTML = html; });
   },
   async load(s, q = "&fresh") {
     const g = group, d = await api(`/api/home?g=${g}${q}`);
@@ -110,9 +134,13 @@ export const home = {
   resume(s) {
     const again = () => document.visibilityState === "visible" && this.load(s).catch(() => toast("PCに接続できません"));
     if (s.loaded) again();
-    const timer = setInterval(again, 10000);
-    document.addEventListener("visibilitychange", again);
-    s.whileLive(() => { clearInterval(timer); document.removeEventListener("visibilitychange", again); });
+    look(true);
+    // AIが動いている間は早めに、そうでなければゆっくり読み直す。AIの様子は、変わったときにPCから届く
+    let last = Date.now(); const due = () => Date.now() - last > (desk.jobs.some((j) => j.state === "work") ? 15000 : 60000), beat = () => due() && ((last = Date.now()), again());
+    const timer = setInterval(beat, 5000), vis = () => { look(document.visibilityState === "visible"); last = Date.now(); again(); };
+    document.addEventListener("visibilitychange", vis);
+    s.whileLive(desk.watch(() => this.ais(s)));
+    s.whileLive(() => { look(false); clearInterval(timer); document.removeEventListener("visibilitychange", vis); });
   },
   pick(s, g) {
     if (g === group) return;
@@ -145,7 +173,7 @@ export const views = {
     const page = d.page ? `<a class="big page b" href="${esc(urlOf(d.page))}" data-p="${esc(d.page)}" data-k="html"><span><em>このフォルダはサイトです</em><b>ページを開く</b><small>${esc(d.page.slice(d.p.length + 1))}</small></span>${badge("html")}</a><div class="gap b"></div>` : "";
     const put = () => {
       s.body.innerHTML = hero(d.p, `${files.length}件${unseen ? ` · 隠しファイル${unseen}件` : ""}${d.hidden ? ` · 保護のため非表示${d.hidden}件` : ""}`) +
-        live(d.servers) + page + list + (list && tiles ? `<div class="gap b"></div>` : "") + `${tiles}${files.length ? "" : `<div class="empty b"><h1>表示できるファイルはありません</h1></div>`}${FILL}`;
+        live(d.servers) + (d.scripts?.length ? `<h2 class="top b">動かせる命令</h2><div class="list">${scriptRows(d.p, d.scripts.length > 4 ? d.scripts.slice(0, 3) : d.scripts)}${d.scripts.length > 4 ? `<button class="more b" data-act="scripts">ほか${d.scripts.length - 3}件の命令</button>` : ""}</div><div class="gap b"></div>` : "") + page + list + (list && tiles ? `<div class="gap b"></div>` : "") + `${tiles}${files.length ? "" : `<div class="empty b"><h1>表示できるファイルはありません</h1></div>`}${FILL}`;
       endCrumbs(s);
     };
     if (!s.drawn) { put(); s.drawn = true; } else { const y = s.el.scrollTop, fresh = flip(keyed(s), () => { put(); s.el.scrollTop = y; }); if (s.updated) for (const el of fresh) flash(el); }
@@ -161,14 +189,17 @@ export const views = {
     let f = $("iframe", s.el);
     if (!d.view) { s.body.innerHTML = head({ ...d, note: "" }) + `<div class="empty"><h1>ビルドが必要なページです</h1><p>${esc(d.note)}</p><button class="btn" data-act="source">元の文字を表示</button></div>`; s.body.classList.add("in"); endCrumbs(s); return; }
     // 更新されたとき。枠の中で別のページへ進んでいても、そのページを読み直し、読んでいた位置に戻す
-    if (f) { s.again = s.y || 0; f.contentWindow.postMessage({ mado: "reload" }, "*"); return; }
-    s.body.innerHTML = `<iframe class="web" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock" src="${esc(d.view)}" title="${esc(base(d.p))}"></iframe>`;
-    f = $("iframe", s.el);
+    if (f) { s.errs = []; s.showErrs(); s.again = s.y || 0; f.contentWindow.postMessage({ mado: "reload" }, "*"); return; }
+    s.body.innerHTML = strip(base(d.p)) + `<div class="pane"><iframe class="web" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock" src="${esc(d.view)}" title="${esc(base(d.p))}"></iframe></div>`;
+    f = $("iframe", s.el); pane(s, f, d.p);
     f.onload = () => { f.classList.add("on"); if (s.again) f.contentWindow.postMessage({ mado: "go", y: s.again }, "*"); s.y = s.again || 0; s.again = 0; };
     const hear = ({ source, data }) => {
       if (source !== f.contentWindow || !data) return;
-      if (data.mado === "at") { s.y = +data.y || 0; s.heard(data.end); }
+      if (data.mado === "at") { s.y = +data.y || 0; if (data.title) $(".strip span", s.el).textContent = data.title; s.heard(data.end); }
       else if (data.mado === "touch") s.touch(data);
+      else if (data.mado === "err") s.wrong(data);
+      else if (data.mado === "sent") toast(data.text ? "AIに送りました" : "送りました。AIは次に話しかけたときに読めます");
+      else if (data.mado === "full") toast(data.text);
       else if (data.mado === "open" && d.site && /^\/(?!\/)/.test(data.to)) source.location.replace(d.site + data.to); // 「/about」へ移ろうとした。サイトのフォルダの中で開く
     };
     addEventListener("message", hear); s.off.push(() => removeEventListener("message", hear));
@@ -176,13 +207,13 @@ export const views = {
   },
   // 動いている開発サーバーの画面。中での移動と題名を受け取り、こちらのURLと名前にも映す
   server(s, d) {
-    s.body.innerHTML = `<iframe class="web" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock allow-downloads" allow="clipboard-write; fullscreen; autoplay" src="${esc(d.at + s.route.rest)}" title="localhost:${d.port}"></iframe>`;
-    const f = $("iframe", s.el); f.onload = () => f.classList.add("on");
+    s.body.innerHTML = strip("localhost:" + d.port) + `<div class="pane"><iframe class="web" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock allow-downloads" allow="clipboard-write; fullscreen; autoplay" src="${esc(d.at + s.route.rest)}" title="localhost:${d.port}"></iframe></div>`;
+    const f = $("iframe", s.el); pane(s, f, ":" + d.port); f.onload = () => f.classList.add("on");
     s.frame = f; s.where = s.route.rest;
     const hear = ({ source, origin, data }) => {
-      if (source !== f.contentWindow || data?.mado !== "at") return;
+      if (source !== f.contentWindow) return; if (data?.mado === "err") return s.wrong(data); if (data?.mado !== "at") return;
       if (+data.port && data.port != d.port) { d.port = +data.port; d.at = origin; s.key = s.route.path = ":" + d.port; } // 別のサーバーへのリンクをたどった
-      f.classList.add("on"); s.where = String(data.to); s.title = String(data.title || ""); s.heard(); s.renamed();
+      f.classList.add("on"); s.where = String(data.to); s.title = String(data.title || ""); $(".strip span", s.el).textContent = `localhost:${d.port}${s.where === "/" ? "" : s.where}`; s.heard(); s.renamed();
     };
     addEventListener("message", hear); s.off.push(() => removeEventListener("message", hear));
     s.deep = history.length;
@@ -199,7 +230,7 @@ export const views = {
     if (old) mark(s, $$(".l", s.el).filter((l) => l.textContent.trim() && !old.has(l.innerHTML)));
   },
   async image(s, d) { const m = await import(asset("gallery.js")); if (!s.dead) m.mount(s, d); },
-  video(s, d) { player(s, d, `<video controls playsinline preload="metadata" src="${esc(rawURL(d.p, d.v))}"></video>`); },
+  async video(s, d) { if (s.drawn) return; s.drawn = true; const m = await import(asset("player.js")); if (!s.dead) sound(s, d, m.mount(s, d)); },
   audio(s, d) { player(s, d, `<audio controls preload="metadata" src="${esc(rawURL(d.p, d.v))}"></audio>`); },
   async pdf(s, d) { const m = await import(asset("pdfview.js")); if (!s.dead) await m.mount(s, d); },
   other(s, d) {
@@ -212,10 +243,29 @@ function player(s, d, html) {
   if (s.drawn) return;
   s.drawn = true;
   s.body.innerHTML = `<div class="player">${html}<p class="meta">${esc(base(d.p))} · ${bytes(d.s)}</p></div>`;
-  const m = $("video, audio", s.el);
-  m.addEventListener("error", () => { if (s.dead) return; $(".player .meta", s.el).innerHTML = `このスマホのブラウザは、このファイルの圧縮形式を再生できません。<br><a href="${esc(rawURL(d.p))}?save" download>端末に保存して別のアプリで開く</a>`; }, { once: true });
-  s.onPause = () => m.pause();
+  sound(s, d, { media: $("audio", s.el) });
+}
+function sound(s, d, { media: m, keep = () => {} }) {
+  m.addEventListener("error", () => { if (s.dead) return; $(".meta", s.el).innerHTML = `このスマホのブラウザは、このファイルの圧縮形式を再生できません。<br><a href="${esc(rawURL(d.p))}?save" download>端末に保存して別のアプリで開く</a>`; }, { once: true });
+  s.onPause = () => { keep(); m.pause(); };
   s.off.push(() => { m.pause(); m.removeAttribute("src"); m.load(); });
+}
+
+// ページの上の帯。題名と、PCの幅・誤り・全画面を置く
+const strip = (name) => `<div class="strip"><span>${esc(name)}</span><button class="ib err" data-act="errs" aria-label="ページのエラー" hidden>${icon("warn")}<b></b></button><button class="ib" data-act="wide" aria-pressed="false" aria-label="PCの幅で表示">${icon("wide")}</button><button class="ib" data-act="full" aria-label="全画面">${icon("full")}</button></div>`;
+const PCW = 1280;
+function pane(s, f, key) {
+  s.errs = [];
+  s.showErrs = () => { const b = $(".err", s.el); if (!b) return; b.hidden = !s.errs.length; $("b", b).textContent = s.errs.length; };
+  s.wrong = (m) => {
+    const e = { kind: String(m.kind), text: String(m.text), at: String(m.at || ""), n: 1 }, same = s.errs.find((x) => x.text === e.text && x.kind === e.kind);
+    if (same) same.n++; else if (s.errs.length < 50) s.errs.push(e); s.showErrs();
+  };
+  // PCの画面の幅で描いてから、縮めて収める。細かい所は2本の指で広げて見る
+  s.fit = () => { const box = f.parentElement, k = box.clientWidth / PCW; f.style.cssText = s.wide && k < 1 ? `width:${PCW}px;height:${box.clientHeight / k}px;transform:scale(${k})` : ""; };
+  s.setWide = (on) => { s.wide = on; setPref("wide", { ...pref.wide, [key]: on || undefined }); $('[data-act="wide"]', s.el).setAttribute("aria-pressed", on); s.fit(); };
+  if (pref.wide?.[key]) s.setWide(true);
+  const again = new ResizeObserver(() => s.fit()); again.observe(f.parentElement); s.off.push(() => again.disconnect());
 }
 
 // 日本語は1分に500字、それ以外は1分に220語として、読む時間の目安を出す

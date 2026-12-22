@@ -34,8 +34,12 @@ type Server struct {
 	key    []byte
 	data   string
 	thumbs chan struct{}
+	shots  Once
 	parts  Parts
 
+	desk    *Desk
+	keep    *Keeper
+	listen  string // PCの中から自分を開くときのアドレス。撮影に使う
 	servers *Servers
 	proxy   http.Handler
 	small   func(http.Handler) http.HandlerFunc // 圧縮して送る
@@ -167,6 +171,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/chunk", s.handleChunk)
 	mux.HandleFunc("/api/search", s.handleSearch)
 	mux.HandleFunc("/api/server", s.handleServer)
+	mux.HandleFunc("/api/job", s.handleJob)
+	mux.HandleFunc("POST /api/answer", s.handleAnswer)
+	mux.HandleFunc("/api/run", s.handleRun)
 
 	small, err := gzhttp.NewWrapper(gzhttp.EnableZstd(true), gzhttp.PreferZstd(true), gzhttp.MinSize(600))
 	if err != nil {
@@ -180,6 +187,9 @@ func (s *Server) Handler() http.Handler {
 	root.HandleFunc("/thumb", s.handleThumb)
 	root.HandleFunc("/view/", s.handleView)
 	root.HandleFunc("/api/watch", s.handleWatch)
+	root.HandleFunc("/api/desk", s.handleDesk)
+	root.HandleFunc("/api/news", s.handleNews)
+	root.HandleFunc("/pc/", s.handlePC)
 	root.HandleFunc("/mado.apk", s.handleApp)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if g, ok := gateOf(s.servers.gates, r.Host); ok {
@@ -263,6 +273,7 @@ func (s *Server) handleDoc(w http.ResponseWriter, r *http.Request) {
 				d.Servers = append(d.Servers, v)
 			}
 		}
+		d.Scripts = s.scripts(n)
 	}
 	sendJSON(w, d)
 }
@@ -324,7 +335,17 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	for _, p := range s.places {
 		names[p.Path] = p.Name
 	}
-	sendJSON(w, map[string]any{"places": places, "names": names, "recent": snap.Recent(want, 80, 4), "app": s.appVersion(), "servers": s.servers.List(400 * time.Millisecond)})
+	out := map[string]any{"agents": s.desk.known(), "places": places, "names": names, "app": s.appVersion(), "servers": s.servers.List(400 * time.Millisecond)}
+	if len(kinds) > 0 {
+		out["recent"] = snap.Recent(want, 80, 4)
+	} else {
+		made, code := snap.Made(12, 14)
+		for i := range made {
+			s.peek(&made[i])
+		}
+		out["made"], out["code"] = made, code
+	}
+	sendJSON(w, out)
 }
 
 var pastedLine = regexp.MustCompile(`(?::(\d+)(?::\d+)?|#L(\d+).*)$`)

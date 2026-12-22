@@ -28,11 +28,12 @@ func (s *Server) handleThumb(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if n.info.IsDir() || kindOf(n.path) != KImage {
+	page := kindOf(n.path) == KHTML
+	if n.info.IsDir() || kindOf(n.path) != KImage && !page {
 		http.NotFound(w, r)
 		return
 	}
-	if n.info.Size() < 24<<10 || extOf(n.path) == "svg" {
+	if !page && (n.info.Size() < 24<<10 || extOf(n.path) == "svg") {
 		rawHeaders(w)
 		serveFile(w, r, n, inert)
 		return
@@ -40,9 +41,17 @@ func (s *Server) handleThumb(w http.ResponseWriter, r *http.Request) {
 	sum := sha256.Sum256([]byte(n.real + "\x00" + fileVersion(n.info)))
 	cache := filepath.Join(s.data, "thumbs", hex.EncodeToString(sum[:16])+".jpg")
 	if _, err := os.Stat(cache); err != nil {
-		s.thumbs <- struct{}{}
-		err := makeThumb(n.real, cache)
-		<-s.thumbs
+		if page {
+			err = s.shots.once(cache, func() error { return s.shoot(n, cache) })
+		} else {
+			s.thumbs <- struct{}{}
+			err = makeThumb(n.real, cache)
+			<-s.thumbs
+		}
+		if err != nil && page {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
 		if err != nil { // AVIF など、Go で読めない形式は元の画像をそのまま返す
 			rawHeaders(w)
 			serveFile(w, r, n, inert)

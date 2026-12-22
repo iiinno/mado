@@ -117,6 +117,10 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 	}
 	s.parts.used(scope, n)
 	if kindOf(n.path) != KHTML {
+		if r.Method == "POST" {
+			http.Error(w, "読み取り専用です", http.StatusMethodNotAllowed)
+			return
+		}
 		serveFile(w, r, n, func(ct string) string { return ct })
 		return
 	}
@@ -126,6 +130,10 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	site := s.openSite(n.path, scope, token, src)
+	if r.Method == "POST" {
+		s.handleKeep(w, r, site)
+		return
+	}
 	src = site.rewrite(src)
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	if cs := regexp.MustCompile(`(?i)<meta[^>]+charset=["']?([\w-]+)`).FindSubmatch(src[:min(len(src), 1024)]); cs != nil {
@@ -139,7 +147,7 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 		at = i + 1
 	}
 	w.Write(src[:at])
-	w.Write(site.shim())
+	w.Write(site.shim(r.URL.Query().Get("mado") == "shot"))
 	w.Write(src[at:])
 }
 

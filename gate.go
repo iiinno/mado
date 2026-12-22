@@ -350,5 +350,6 @@ func (s *Server) handleServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, _ := s.servers.find(port)
-	sendJSON(w, map[string]any{"k": "server", "port": port, "dir": p.Dir, "at": s.gateOrigin(r, g)})
+	s.servers.remember(port, p.Dir)
+	sendJSON(w, map[string]any{"k": "server", "port": port, "dir": p.Dir, "at": s.gateOrigin(r, g), "own": ownScript(p)})
 }

@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -93,6 +95,7 @@ type Site struct {
 	s                  *Server
 	file, scope, token string
 	root               string
+	whole              bool // 部品の指定から、一番上のフォルダが決まった
 	app                bool // 今のURLを見て中身を切り替えるサイト
 }
 
@@ -133,6 +136,7 @@ func (s *Server) openSite(file, scope, token string, src []byte) *Site {
 			t.root = scope
 		}
 	}
+	t.whole = len(found) > 0
 	t.app = strings.HasSuffix(file, "/index.html") && appTag.Match(src) && !baseTag.Match(src)
 	return t
 }
@@ -181,7 +185,15 @@ func (t *Site) rewrite(src []byte) []byte {
 }
 
 // shim は、ページの先頭で最初に動かすスクリプト。
-func (t *Site) shim() []byte {
+func quietMark(quiet bool) string {
+	if quiet {
+		return " data-quiet"
+	}
+	return ""
+}
+
+// quiet は、撮影のために開いたとき。前に残したものを読まず、何も残さない
+func (t *Site) shim(quiet bool) []byte {
 	js, err := fs.ReadFile(t.s.web, "shim.js")
 	if err != nil {
 		return nil
@@ -191,7 +203,15 @@ func (t *Site) shim() []byte {
 		at = strings.TrimSuffix("/"+escape(rel), "/") + "/"
 		more = fmt.Sprintf(`<base href="%s">`, html.EscapeString(t.token+escape(t.root)+at))
 	}
-	return fmt.Appendf(nil, `<script data-root="%s" data-at="%s">%s</script>%s`, html.EscapeString(t.token+escape(t.root)), html.EscapeString(at), bytes.TrimSpace(js), more)
+	kept := "{}"
+	if !quiet {
+		if v, err := t.s.keep.read(t.home()); err != nil {
+			log.Print(err)
+		} else if b, err := json.Marshal(v.Set); err == nil {
+			kept = string(b)
+		}
+	}
+	return fmt.Appendf(nil, `<script data-root="%s" data-at="%s" data-kept="%s"%s>%s</script>%s`, html.EscapeString(t.token+escape(t.root)), html.EscapeString(at), html.EscapeString(kept), quietMark(quiet), bytes.TrimSpace(js), more)
 }
 
 // sitePart は、開いているサイトのCSSとモジュールが、一番上から始まる指定で読みに来たときに、読みに来た側の場所を返す。

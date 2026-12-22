@@ -44,6 +44,7 @@ type Doc struct {
 	Entries []Hit     `json:"ls,omitempty"`
 	Hidden  int       `json:"hidden,omitempty"`
 	Servers []Live    `json:"servers,omitempty"` // このフォルダで動いている開発サーバー
+	Scripts []Script  `json:"scripts,omitempty"` // package.json に書いてある、動かせる命令
 }
 
 type Chunk struct {

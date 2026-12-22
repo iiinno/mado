@@ -133,11 +133,25 @@ func (a *Access) sameName(host string) bool {
 	return slices.ContainsFunc(a.hosts, func(h string) bool { return hostname(h) == hostname(host) })
 }
 
+// writes は、GET のほかに受ける要求。答えと命令は mado の画面とアプリだけが付けられる印を、ページの保存は署名付きのURLを条件にする。
+// 印のヘッダーは、ほかのサイトのページからは付けられない。付けようとするとブラウザが先に OPTIONS で問い合わせ、ここで断られる。
+func writes(r *http.Request) bool {
+	switch p := r.URL.Path; {
+	case strings.HasPrefix(p, "/view/"):
+		return r.Method == "OPTIONS" || r.Method == "POST"
+	case strings.HasPrefix(p, "/pc/"):
+		return r.Method == "POST" // handlePC が合言葉を確かめる
+	case p == "/api/answer" || p == "/api/run":
+		return r.Method == "POST" && r.Header.Get("X-Mado") == "1"
+	}
+	return false
+}
+
 func (a *Access) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, gate := gateOf(a.gates, r.Host)
 		// OPTIONS は、隔離したHTMLが独自のヘッダーを付けて読む前に、ブラウザが送る問い合わせ
-		if !gate && r.Method != "GET" && r.Method != "HEAD" && (r.Method != "OPTIONS" || !strings.HasPrefix(r.URL.Path, "/view/")) {
+		if !gate && r.Method != "GET" && r.Method != "HEAD" && !writes(r) {
 			http.Error(w, "読み取り専用です", http.StatusMethodNotAllowed)
 			return
 		}

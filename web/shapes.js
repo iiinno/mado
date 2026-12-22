@@ -23,7 +23,7 @@ export function path(name, size = 40, c = size / 2) {
 }
 document.body.insertAdjacentHTML("beforeend", `<svg width="0" height="0" hidden aria-hidden="true">${Object.keys(FORMS).map((k) => `<symbol id="s-${k}" viewBox="0 0 40 40"><path d="${path(k)}"/></symbol>`).join("")}</svg>`);
 
-const SHAPE = { dir: "square", md: "cookie", html: "sunny", code: "clover", table: "square", pdf: "penta", image: "gem", video: "gem", audio: "circle", text: "circle", pin: "sunny", server: "sunny" };
+const SHAPE = { dir: "square", md: "cookie", html: "sunny", code: "clover", table: "square", pdf: "penta", image: "gem", video: "gem", audio: "circle", text: "circle", pin: "sunny", server: "sunny", run: "sunny", wait: "penta", done: "circle", ask: "cookie", show: "gem", start: "sunny", stop: "square", warn: "penta" };
 // badge は、種類ごとの形と色を持つ印
 export const badge = (k) => `<svg class="ic k-${k}" viewBox="0 0 40 40" aria-hidden="true"><use class="sh" href="#s-${SHAPE[k] || "circle"}"/><use href="#i-${k}" x="10" y="10" width="20" height="20"/></svg>`;
 

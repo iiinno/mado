@@ -102,7 +102,9 @@ func serve(dir string, c *Config, home string) error {
 		time.Sleep(3 * time.Second)
 	}
 	fence := newFence(dir, c, home)
-	s := &Server{servers: newServers(fence, c.Servers, filepath.Join(data, "servers.json"), askPorts), fence: fence, names: Names{home, c.Projects}, app: filepath.Join(dir, "dist", "mado.apk"), index: newIndex(fence, c.Index, c.Skip, c.Projects), places: c.Places, key: key, data: data, thumbs: make(chan struct{}, 4)}
+	names := Names{home, c.Projects}
+	s := &Server{desk: newDesk(fence, names, filepath.Join(data, "desk.json")), keep: &Keeper{dir: filepath.Join(data, "kept")}, listen: c.Listen, servers: newServers(fence, c.Servers, filepath.Join(data, "servers.json"), askPorts), fence: fence, names: names, app: filepath.Join(dir, "dist", "mado.apk"), index: newIndex(fence, c.Index, c.Skip, c.Projects), places: c.Places, key: key, data: data, thumbs: make(chan struct{}, 4)}
+	go s.sweep()
 	web, err := fs.Sub(embedded, "web")
 	if err != nil {
 		return err
@@ -190,6 +192,12 @@ func main() {
   mado link <パス>…      スマホで開けるURLを表示する。main.go:42 のように行も指せる
   mado link http://localhost:5173/…  動いている開発サーバーを、スマホで開くURLを表示する
   mado link -m <パス>…   [ファイル名](URL) の形で表示する。チャットに貼るとき用
+  mado ask "質問" <パス>…  案をスマホに並べ、選ばれた答えを表示する。-o はい -o いいえ のように文でも並べられる
+  mado wait <番号>       まだ届いていない答えを、続けて待つ
+  mado show "ひとこと" <パス>…  できたものをスマホに知らせる
+  mado data <HTML>       HTMLがスマホで残した中身(localStorage と mado.send)を表示する
+  mado agents            このPCのAIと、様子がスマホに届くかを表示する。on で届くようにし、off で元に戻す
+  mado hook <AIの名前>   AIのフックから呼ばれ、標準入力のJSONを受け取る
   mado setup             このPCで使えるようにして、スマホで読み取るQRコードを出す
   mado serve             サーバーを動かす`)
 	}
@@ -221,6 +229,37 @@ func main() {
 		log.Fatal(serve(*dir, c, home))
 	case "link":
 		if err := link(*dir, c, home, flag.Args()[1:]); err != nil {
+			log.Fatal(err)
+		}
+	case "hook": // 会話を止めないよう、つながらないときも黙って終わる
+		if pc, err := newPC(*dir, c); err == nil {
+			hook(pc, flag.Args()[1:], os.Stdin, os.Stdout)
+		}
+	case "ask", "show", "wait":
+		pc, err := newPC(*dir, c)
+		if err == nil && flag.Arg(0) == "wait" {
+			err = waitAnswer(pc, flag.Arg(1), askWait, os.Stdout)
+		} else if err == nil {
+			err = ask(pc, flag.Args()[1:], flag.Arg(0) == "ask", os.Stdout)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+	case "data":
+		abs, err := filepath.Abs(flag.Arg(1))
+		var v any
+		if err == nil {
+			v, err = dataOf(&Keeper{dir: filepath.Join(*dir, "data", "kept")}, abs)
+		}
+		if err != nil {
+			log.Fatal(err)
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(v)
+	case "agents":
+		if err := agents(home, filepath.Join(*dir, "bin", "mado"), flag.Arg(1), os.Stdout); err != nil {
 			log.Fatal(err)
 		}
 	case "setup":

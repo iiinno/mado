@@ -60,9 +60,11 @@ export function toast(msg) {
 }
 
 export class Fail extends Error { constructor(msg, status) { super(msg); this.status = status; } }
-export async function api(path) {
+// PCに何かを頼むときの印。ほかのサイトのページからは付けられない
+export const post = (path, body) => api(path, { method: "POST", headers: { "X-Mado": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export async function api(path, how) {
   let res;
-  try { res = await fetch(path); } catch { throw new Fail(native ? "PCに接続できません。PCの電源が入っていて、スリープしていないか確かめてください。" : "PCに接続できません。スマホのTailscaleがオンか、PCがスリープしていないか確かめてください。", 0); }
+  try { res = await fetch(path, how); } catch { throw new Fail(native ? "PCに接続できません。PCの電源が入っていて、スリープしていないか確かめてください。" : "PCに接続できません。スマホのTailscaleがオンか、PCがスリープしていないか確かめてください。", 0); }
   if (!res.ok) throw new Fail((await res.text()).trim(), res.status);
   return res.json();
 }

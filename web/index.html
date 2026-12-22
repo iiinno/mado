@@ -17,6 +17,7 @@
 <link rel="modulepreload" href="/a/__BUILD__/shapes.js">
 <link rel="modulepreload" href="/a/__BUILD__/views.js">
 <link rel="modulepreload" href="/a/__BUILD__/sheet.js">
+<link rel="modulepreload" href="/a/__BUILD__/desk.js">
 </head>
 <body data-build="__BUILD__" data-vendor="__VENDOR__" data-home="__HOME__" data-projects="__PROJECTS__" data-taken="__TAKEN__">
 <svg width="0" height="0" hidden aria-hidden="true">
@@ -62,21 +63,41 @@
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 6v7.500M12 17.500h.01" stroke-width="2.200"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10.300 3.500h3.400l.6 2.500 1.700 1 2.500-.8 1.700 3-1.900 1.700v2.200l1.900 1.700-1.700 3-2.500-.8-1.700 1-.6 2.500h-3.400l-.6-2.500-1.700-1-2.500.8-1.700-3 1.900-1.700v-2.200L3.800 9.200l1.700-3 2.500.8 1.700-1zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.500 7h15M9.500 7V4h5v3M6.500 7l.8 13h9.400l.8-13M10.200 11v5.500M13.800 11v5.500"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11 12 4.500l8 6.500v8.500h-5.500v-6h-5v6H4z"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" stroke-width="2.200" stroke-linecap="square" stroke-linejoin="miter"/></symbol>
+  <symbol id="i-unfull" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" stroke-width="2.200" stroke-linecap="square" stroke-linejoin="miter"/></symbol>
+  <symbol id="i-wide" viewBox="0 0 24 24"><path d="M3.500 5h17v11h-17zM9 20h6M12 16v4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z" fill="currentColor"/></symbol>
+  <symbol id="i-start" viewBox="0 0 24 24"><path d="M8 5.500v13l10.500-6.500z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6.500 6.500h11v11h-11z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8.500 6v12M15.500 6v12" stroke-width="3.400"/></symbol>
+  <symbol id="i-back10" viewBox="0 0 24 24"><path d="M4.500 12a7.500 7.500 0 1 0 2.300-5.400M4.500 3.500v4h4M10 10v5.500M14.500 10c-1 0-1.500 1-1.500 2.750s.5 2.750 1.500 2.750 1.500-1 1.500-2.750-.5-2.750-1.500-2.750z"/></symbol>
+  <symbol id="i-fwd10" viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M19.500 3.500v4h-4M9 10v5.500M13.500 10c-1 0-1.500 1-1.500 2.750s.5 2.750 1.500 2.750 1.500-1 1.500-2.750-.5-2.750-1.500-2.750z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4.500 12 20 4.500 15.500 20l-4-6.500zM11.500 13.500 20 4.500"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4"/></symbol>
+  <symbol id="i-run" viewBox="0 0 24 24"><path d="M12 4c.7 4.800 3.200 7.300 8 8-4.800.7-7.300 3.200-8 8-.7-4.800-3.200-7.300-8-8 4.800-.7 7.300-3.200 8-8z"/></symbol>
+  <symbol id="i-wait" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" stroke-width="2.600"/></symbol>
+  <symbol id="i-done" viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500" stroke-width="2.200"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M9 9.500a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18h.01" stroke-width="2.200"/></symbol>
+  <symbol id="i-show" viewBox="0 0 24 24"><path d="M5 20V4M5 5h13l-3 4.500 3 4.500H5"/></symbol>
   <symbol id="i-end" viewBox="0 0 24 24"><path d="M12 4v11M7 10.500l5 5 5-5M5 20h14"/></symbol>
 </svg>
 <main id="deck"><div id="shade"></div></main>
 <div id="scrub" aria-hidden="true"><i></i><output></output></div>
 <button id="chip" hidden></button>
+<button id="b-exit" data-act="full" aria-label="全画面を終える" hidden><svg><use href="#i-unfull"/></svg></button>
 <div id="peek" aria-hidden="true"></div>
 <div id="busy" hidden><svg viewBox="0 0 48 48" aria-label="読み込んでいます"><path/></svg></div>
 <nav id="bar" aria-label="操作">
   <div class="pod">
-    <button class="ib" id="b-up" aria-label="上のフォルダへ"><svg><use href="#i-up"/></svg></button>
+    <button class="ib" id="b-up" aria-label="上のフォルダへ"><svg><use href="#i-prev"/></svg></button>
     <button id="b-pill"><svg><use href="#i-search"/></svg><span id="pill"></span></button>
+    <button class="ib none" id="b-tool"></button>
     <button class="ib" id="b-more" aria-label="設定"><svg><use href="#i-gear"/></svg></button>
   </div>
   <button id="sec" data-act="toc" tabindex="-1" aria-hidden="true"><span></span></button>
-  <button id="b-fab" hidden><svg><use href="#i-toc"/></svg></button>
+  <button id="b-read" data-act="toc" tabindex="-1" aria-hidden="true"><svg><use href="#i-toc"/></svg></button>
+  <button id="b-fab"></button>
 </nav>
 <form id="find" role="search" hidden>
   <input type="search" aria-label="このファイルの中を検索" placeholder="この中を検索" enterkeyhint="next" autocapitalize="off" autocomplete="off">

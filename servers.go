@@ -10,6 +10,7 @@ import (
 	"html"
 	"io"
 	"io/fs"
+	"log"
 	"maps"
 	"net"
 	"net/http"
@@ -31,12 +32,15 @@ import (
 // Port は、待ち受けている1つのポート。
 type Port struct {
 	Port int    `json:"port"`
-	Addr string `json:"addr"` // つなぐ先
-	Dir  string `json:"dir"`  // 起動したフォルダ
-	ID   string `json:"id"`   // 起動し直すと変わる印
+	Addr string `json:"addr"`           // つなぐ先
+	Dir  string `json:"dir"`            // 起動したフォルダ
+	ID   string `json:"id"`             // 起動し直すと変わる印
+	Unit string `json:"unit,omitempty"` // mado が動かしたものなら、その名前
 }
 
 const portsSocket = "mado-ports.sock"
+
+var runUnit = regexp.MustCompile(runPrefix + `[0-9a-f]+\.service`)
 
 // listening は、自分が起動したプロセスの待ち受けを調べる。
 func listening() ([]Port, error) {
@@ -79,7 +83,8 @@ func listening() ([]Port, error) {
 			}
 			delete(found, name)
 			if cwd, err := os.Readlink(dir + "/cwd"); err == nil {
-				out = append(out, Port{Port: int(a.Port()), Addr: a.String(), Dir: cwd, ID: name})
+				group, _ := os.ReadFile(dir + "/cgroup")
+				out = append(out, Port{Port: int(a.Port()), Addr: a.String(), Dir: cwd, ID: name, Unit: string(runUnit.Find(group))})
 			}
 		}
 	}
@@ -128,6 +133,7 @@ type Live struct {
 	Port  int    `json:"port"`
 	Dir   string `json:"dir"`
 	Title string `json:"title,omitempty"`
+	Own   string `json:"own,omitempty"` // mado が動かしたものなら、命令の名前。止められる
 }
 
 type page struct {
@@ -146,13 +152,17 @@ type Servers struct {
 	ports map[int]Port
 	at    time.Time
 	pages map[int]page
-	use   map[int]int // 窓口 → 開発サーバーのポート
+	use   map[int]int    // 窓口 → 開発サーバーのポート
+	seen  map[int]string // ポート → 前に動いていたフォルダ
 }
 
 func newServers(fence *Fence, gates []int, file string, ask func() ([]Port, error)) *Servers {
-	v := &Servers{fence: fence, gates: gates, file: file, ask: ask, pages: map[int]page{}, use: map[int]int{}}
+	v := &Servers{fence: fence, gates: gates, file: file, ask: ask, pages: map[int]page{}, use: map[int]int{}, seen: map[int]string{}}
 	if b, err := os.ReadFile(file); err == nil {
 		_ = json.Unmarshal(b, &v.use)
+	}
+	if b, err := os.ReadFile(v.seenFile()); err == nil {
+		_ = json.Unmarshal(b, &v.seen)
 	}
 	return v
 }
@@ -192,6 +202,56 @@ func (v *Servers) find(port int) (Port, error) {
 		}
 	}
 	return Port{}, fmt.Errorf("localhost:%d は%w", port, errNoServer)
+}
+
+// of は、mado が動かしたものが待ち受けているポートを返す。
+func (v *Servers) of(unit string) int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.scan(700*time.Millisecond) != nil {
+		return 0
+	}
+	for port, p := range v.ports {
+		if p.Unit == unit {
+			return port
+		}
+	}
+	return 0
+}
+
+func ownScript(p Port) string {
+	if p.Unit == "" {
+		return ""
+	}
+	for _, x := range scriptsIn(p.Dir) {
+		if unitOf(p.Dir, x.Name) == p.Unit {
+			return x.Name
+		}
+	}
+	return ""
+}
+
+func (v *Servers) seenFile() string { return strings.TrimSuffix(v.file, ".json") + "-seen.json" }
+
+// remember は、開いたサーバーの場所を覚える。
+func (v *Servers) remember(port int, dir string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.seen[port] == dir {
+		return
+	}
+	v.seen[port] = dir
+	b, _ := json.Marshal(v.seen)
+	if err := os.WriteFile(v.seenFile(), b, 0o600); err != nil {
+		log.Print(err)
+	}
+}
+
+// last は、前にそのポートで動いていたフォルダ。止まっているサーバーを、同じ場所で動かし直すために使う。
+func (v *Servers) last(port int) string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.seen[port]
 }
 
 // refresh は、次に聞かれたときに調べ直させる。
@@ -268,7 +328,7 @@ func (v *Servers) List(wait time.Duration) []Live {
 	out := []Live{}
 	for _, p := range ports {
 		if g := v.pages[p.Port]; g.html {
-			out = append(out, Live{p.Port, p.Dir, g.title})
+			out = append(out, Live{Port: p.Port, Dir: p.Dir, Title: g.title, Own: ownScript(p)})
 		}
 	}
 	return out
