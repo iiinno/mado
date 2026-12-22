@@ -47,19 +47,22 @@ done
 [ "$(code -H 'X-Forwarded-For: 100.64.0.3' $url/)" = 403 ] || die "ほかの人のスマホ"
 ok "見せる範囲"
 
-curl -s "$url/api/search?q=$(enc 試し)" | grep -q README || curl -s "$url/api/search?q=$(enc がぎ)" | grep -q "$(printf 試し)" || die "検索"
+has "$url/api/search?q=$(enc がぎ)" 試し || die "検索"
 link=$(cd "$app" && "$mado" link -m src/main.go:1 README.md) || die "link"; echo "$link"
 raw=$(echo "$link" | sed -n 's/.*(https:\/\/[^/]*\(.*\))$/\1/p' | tail -1)
 [ "$(code "$url$raw")" = 200 ] || die "リンク先 $raw"
 ok "検索とリンク"
 
 "$mado" link http://localhost:5173/ 2>/dev/null && die "動いていないサーバーのリンク"
-run() { curl -s -X POST -H 'X-Mado: 1' -H 'Content-Type: application/json' -d "{\"Dir\":\"$app\",\"Name\":\"dev\",\"Stop\":$1}" $url/api/run; }
+# Git Bash は、引数の日本語を別の文字コードに変えるので、標準入力で渡す
+run() { printf '{"Dir":"%s","Name":"dev","Stop":%s}' "$app" "$1" | curl -s -X POST -H 'X-Mado: 1' -H 'Content-Type: application/json' --data-binary @- $url/api/run; echo; }
+has() { local got; got=$(curl -s "$1"); [[ $got == *"$2"* ]] || { echo "$got" | cut -c1-600; return 1; }; }
 run false
-for _ in $(seq 40); do curl -s "$url/api/run?dir=$(enc "$app")&name=dev" | grep -q '"port":5173' && break; sleep 1; done
-curl -s "$url/api/run?dir=$(enc "$app")&name=dev" | tee /dev/stderr | grep -q '"port":5173' || die "開発サーバーを見つける"
+state="$url/api/run?dir=$(enc "$app")&name=dev"
+for _ in $(seq 40); do has "$state" '"port":5173' >/dev/null && break; sleep 1; done
+has "$state" '"port":5173' || die "開発サーバーを見つける"
 "$mado" link http://localhost:5173/ || die "開発サーバーのリンク"
-curl -s "$(doc "$app")" | grep -q '"title":"demo"' || { sleep 3; curl -s "$(doc "$app")" | tee /dev/stderr | grep -q '"title":"demo"'; } || die "フォルダの画面"
+has "$(doc "$app")" '"title":"demo"' >/dev/null || { sleep 3; has "$(doc "$app")" '"title":"demo"'; } || die "フォルダの画面"
 run true; [ "$(code http://127.0.0.1:5173/)" = 000 ] || die "止める"
 ok "開発サーバー"
 
