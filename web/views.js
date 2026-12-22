@@ -7,9 +7,11 @@ let NAMES = store.get("home", {}).names || {};
 export const placeName = (p) => NAMES[p];
 export const short = (p) => NAMES[p] ? NAMES[p] : p === HOME ? "ホーム" : p.startsWith(HOME + "/") ? p.slice(HOME.length + 1) : p;
 
-export const pref = Object.assign({ sort: "name", wrap: false, zoom: 1, dots: false, grid: {} }, store.get("pref", {}));
+export const pref = Object.assign({ theme: "", sort: "name", wrap: false, zoom: 1, dots: false, grid: {} }, store.get("pref", {}));
 export function setPref(k, v) { pref[k] = v; store.set("pref", pref); applyPref(); }
-export const applyPref = () => document.documentElement.style.setProperty("--zoom", pref.zoom);
+export const applyPref = () => { const st = document.documentElement.style; st.setProperty("--zoom", pref.zoom); st.colorScheme = pref.theme; };
+export const night = matchMedia("(prefers-color-scheme: dark)");
+export const isDark = () => (pref.theme ? pref.theme === "dark" : night.matches);
 
 // class="b" は、一覧が割れるときに1枚ずつ動く帯。すき間なく並び、背景を持つ
 export function row(e, { where = false, terms = [] } = {}) {
@@ -42,7 +44,7 @@ const keyed = (s) => () => $$(".list > .b", s.el).map((el) => [el.dataset.key ||
 
 // 導入と更新の案内。いま役に立つものを1つだけ、トップの先頭に出す
 let phone = null; // アプリの版と、リンクをアプリで開く設定が済んでいるか
-export const setPhone = (v, links) => (v === undefined ? phone : (phone = { v, links }));
+export const setPhone = (v, links, own) => (v === undefined ? phone : (phone = { v, links, own }));
 function tip(d) {
   const card = (id, ic, head, text, go) => (store.get("shut", []).includes(id) ? "" : `<div class="tip b" data-tip="${id}">${icon(ic)}<span><b>${head}</b><small>${text}</small></span><div>${go}<button data-shut>あとで</button></div></div>`);
   if (!native) return d.app && /Android/.test(navigator.userAgent) ? card("app", "save", "アプリを入れる", "Tailscaleがオフのときも、そのまま開けるようになります。", `<a class="btn" href="/mado.apk" download>入れる</a>`) : "";
@@ -124,9 +126,10 @@ export const views = {
     const pack = (l) => (l.length ? `<div class="list">${l.map((e) => row(e)).join("")}</div>` : "");
     const list = two ? pack(shown.filter((e) => e.k === "dir")) + `<div class="gap b"></div>` + pack(shown.filter((e) => e.k !== "dir")) : pack(shown);
     const tiles = s.grid ? lines("tiles", pics.map((e) => `<a href="${esc(urlOf(e.p))}" data-p="${esc(e.p)}" data-k="image" aria-label="${esc(base(e.p))}"><img class="th" src="${esc(thumbURL(e))}" alt="" loading="lazy" decoding="async"></a>`), Math.max(3, Math.floor(innerWidth / 124))) : "";
+    const page = d.page ? `<a class="big page b" href="${esc(urlOf(d.page))}" data-p="${esc(d.page)}" data-k="html"><span><em>このフォルダはサイトです</em><b>ページを開く</b><small>${esc(d.page.slice(d.p.length + 1))}</small></span>${badge("html")}</a><div class="gap b"></div>` : "";
     const put = () => {
       s.body.innerHTML = hero(d.p, `${files.length}件${unseen ? ` · 隠しファイル${unseen}件` : ""}${d.hidden ? ` · 保護のため非表示${d.hidden}件` : ""}`) +
-        list + (list && tiles ? `<div class="gap b"></div>` : "") + `${tiles}${files.length ? "" : `<div class="empty b"><h1>表示できるファイルはありません</h1></div>`}${FILL}`;
+        page + list + (list && tiles ? `<div class="gap b"></div>` : "") + `${tiles}${files.length ? "" : `<div class="empty b"><h1>表示できるファイルはありません</h1></div>`}${FILL}`;
       endCrumbs(s);
     };
     if (!s.drawn) { put(); s.drawn = true; } else { const y = s.el.scrollTop, fresh = flip(keyed(s), () => { put(); s.el.scrollTop = y; }); if (s.updated) for (const el of fresh) flash(el); }
@@ -139,10 +142,20 @@ export const views = {
     enrich(nodes);
   },
   html(s, d) {
-    if (s.drawn) { $("iframe", s.el).src = d.view; return; }
+    let f = $("iframe", s.el);
+    if (!d.view) { s.body.innerHTML = head({ ...d, note: "" }) + `<div class="empty"><h1>ビルドが必要なページです</h1><p>${esc(d.note)}</p><button class="btn" data-act="source">元の文字を表示</button></div>`; s.body.classList.add("in"); endCrumbs(s); return; }
+    // 更新されたとき。枠の中で別のページへ進んでいても、そのページを読み直し、読んでいた位置に戻す
+    if (f) { s.again = s.y || 0; f.contentWindow.postMessage({ mado: "reload" }, "*"); return; }
     s.body.innerHTML = `<iframe class="web" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock" src="${esc(d.view)}" title="${esc(base(d.p))}"></iframe>`;
-    $("iframe", s.el).onload = (e) => e.target.classList.add("on");
-    s.drawn = true;
+    f = $("iframe", s.el);
+    f.onload = () => { f.classList.add("on"); if (s.again) f.contentWindow.postMessage({ mado: "go", y: s.again }, "*"); s.y = s.again || 0; s.again = 0; };
+    const hear = ({ source, data }) => {
+      if (source !== f.contentWindow || !data) return;
+      if (data.mado === "at") { s.y = +data.y || 0; s.heard(); }
+      else if (data.mado === "open" && d.site && /^\/(?!\/)/.test(data.to)) source.location.replace(d.site + data.to); // 「/about」へ移ろうとした。サイトのフォルダの中で開く
+    };
+    addEventListener("message", hear); s.off.push(() => removeEventListener("message", hear));
+    s.deep = history.length; if (d.note) toast(d.note);
   },
   table(s, d) { if (d.chunk) return views.code(s, d); s.body.innerHTML = head(d) + `<div class="sheetbox">${d.html}</div>`; endCrumbs(s); },
   code(s, d) {
@@ -263,16 +276,21 @@ async function enrich(roots) {
     await script("vendor/katex/katex.min.js");
     for (const el of math) katex.render(el.textContent, el, { displayMode: el.classList.contains("display"), throwOnError: false });
   }
+  await chart(charts);
+}
+// 描いた図は、その時点の色を持っている。配色が変わったら、元の文字から描き直す
+export const dye = (root) => chart($$(".chart[data-done]", root));
+async function chart(charts) {
   if (!charts.length) return;
   await script("vendor/mermaid/mermaid.min.js");
   // 図の色も画面の配色に合わせる
-  const c = colorOf, dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const c = colorOf, dark = isDark();
   mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "base", fontFamily: "inherit", themeVariables: {
     darkMode: dark, background: c("page"), primaryColor: c("action-soft"), primaryTextColor: c("text"), primaryBorderColor: c("action"), secondaryColor: c("surface"), tertiaryColor: c("surface"),
     lineColor: c("text-2"), textColor: c("text"), noteBkgColor: c("surface"), noteTextColor: c("text"), noteBorderColor: c("line"), edgeLabelBackground: c("page"),
   } });
   for (const el of charts) {
-    const src = el.textContent;
+    const src = (el.src ??= el.textContent);
     try { el.innerHTML = (await mermaid.render("mm" + (loaded.n = (loaded.n || 0) + 1), src)).svg; } catch { el.classList.remove("chart"); el.textContent = src; el.insertAdjacentHTML("beforebegin", `<p class="note">図の書き方に誤りがあるため、元の文字を表示しています。</p>`); continue; }
     const svg = $("svg", el);
     if (svg) {

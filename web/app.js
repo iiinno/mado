@@ -1,7 +1,8 @@
 import { $, $$, asset, esc, base, dirname, urlOf, pathOf, rawURL, icon, store, toast, api, getDoc, native } from "./util.js";
 import { Track, spring, reduced, tick, FAST, BASE } from "./motion.js";
 import { badge, busy } from "./shapes.js";
-import { HOME, pref, setPref, applyPref, placeName, short, row, crumbs, hero, home, setPhone, views, flash, colorOf } from "./views.js";
+import { HOME, pref, setPref, applyPref, placeName, short, row, crumbs, hero, home, setPhone, views, flash, colorOf, dye, night, isDark } from "./views.js";
+import { SETTINGS, settings } from "./settings.js";
 import { act, openSheet, closeSheet, sheetOpen } from "./sheet.js";
 
 const deck = $("#deck"), shade = $("#shade"), bar = $("#bar"), search = $("#search"), find = $("#find"), results = $("#results");
@@ -18,6 +19,7 @@ const savePlaces = () => { const s = top(); if (!s) return; places[at] = s.el.sc
 
 function routeOf(url, source = false) {
   const u = new URL(url, location.origin);
+  if (u.pathname === "/settings") return { path: SETTINGS, line: 0, anchor: "", source: false };
   const { path, line } = pathOf(u.pathname), m = u.hash.match(/^#L(\d+)/);
   if (!path) return { path, line: 0, anchor: "", source: false };
   return { path, line: m ? +m[1] : line, anchor: !m && u.hash.length > 1 ? decodeURIComponent(u.hash.slice(1)) : "", source };
@@ -25,6 +27,7 @@ function routeOf(url, source = false) {
 
 class Screen {
   constructor(route, { kind = "", before = null } = {}) {
+    if (route.path === SETTINGS) kind = "settings";
     this.route = route; this.key = route.path; this.kind = kind; this.off = []; this.live = null; this.dead = false;
     this.el = document.createElement("section");
     this.el.className = "screen off"; this.el.tabIndex = -1; this.el.dataset.kind = kind;
@@ -33,11 +36,13 @@ class Screen {
     this.el.addEventListener("scroll", () => onScroll(this), { passive: true });
     before ? deck.insertBefore(this.el, before) : deck.append(this.el);
     if (!this.key) home.sketch(this);
+    else if (kind === "settings") settings.draw(this);
     else if (kind !== "image") { this.body.innerHTML = hero(this.key) + `<div class="fill b"></div>`; const c = $(".crumbs", this.el); c.scrollLeft = c.scrollWidth; }
   }
   async load(y = 0) {
     this.failed = false;
     try {
+      if (this.kind === "settings") { this.loaded = true; this.lastY = this.el.scrollTop = y; return; }
       if (!this.key) { await home.load(this, ""); this.loaded = true; if (y) this.lastY = this.el.scrollTop = y; if (this === top() && this.live) home.resume(this); return; }
       const d = await getDoc(this.key, this.route);
       if (this.dead) return;
@@ -71,6 +76,9 @@ class Screen {
     this.body.classList.add("in");
     $(".btn", this.el).onclick = () => (gone && this.key ? up() : this.load());
   }
+  heard() { this.stir = true; tell(); } // 枠の中のHTMLが動いた
+  // 枠の中のHTMLが、自分の中で先へ進んでいるか
+  get inner() { return this.deep > 0 && history.length > this.deep; }
   whileLive(f) { this.live ? this.live.push(f) : f(); }
   resume() {
     if (this.live) return;
@@ -185,7 +193,7 @@ function pair(under, over, { door, list = under.el, x = 0, done } = {}) {
   }
   if (reduced() || (over.kind === "image" && !over.photo)) { type = "fade"; parts = [[over.el, (v) => ({ opacity: v })]]; if (list !== under.el) { search.close(); list = under.el; } }
   else if (over.kind === "image") { type = "photo"; parts = over.photo.parts(tile); }
-  else if (under.kind === "image") { type = "slide"; parts = slideParts(under.el, over.el); }
+  else if (under.kind === "image" || over.kind === "settings") { type = "slide"; parts = slideParts(under.el, over.el); }
   else if (list !== under.el || !under.key || under.kind === "dir") { type = "split"; door ??= doorOf(list, over.key); parts = splitParts(list, door, over.el); }
   else { type = "slide"; parts = slideParts(under.el, over.el); }
   under.el.dataset.role = type + "-under"; over.el.dataset.role = type + "-over";
@@ -278,11 +286,17 @@ addEventListener("popstate", (e) => {
   }
 });
 
+// 履歴をたどって i 番目の画面へ。枠の中のHTMLが自分で進んだ分は数えない
+function jump(i) {
+  const nav = window.navigation, to = nav?.entries()[nav.currentEntry.index + i - at];
+  to ? nav.traverseTo(to.key) : history.go(i - at);
+}
 // 上のフォルダへ。直前の画面がそれなら戻り、なければ外側から閉じるように現れる
 async function up(to) {
   const s = top(); if (!s.key) return;
-  const parent = typeof to === "string" ? to : s.key === HOME || placeName(s.key) || s.key === "/tmp" ? "" : dirname(s.key);
-  for (let i = at - 1; i >= 0; i--) if (stack[i]?.key === parent) return history.go(i - at);
+  if (s.kind === "settings" && at > 0) return history.back();
+  const parent = typeof to === "string" ? to : s.kind === "settings" || s.key === HOME || placeName(s.key) || s.key === "/tmp" ? "" : dirname(s.key);
+  for (let i = at - 1; i >= 0; i--) if (stack[i]?.key === parent) return jump(i);
   settle(); closeFind();
   const p = new Screen(routeOf(parent ? urlOf(parent) : "/"), { before: s.el });
   history.replaceState({ i: at }, "", parent ? urlOf(parent) : "/");
@@ -310,9 +324,14 @@ export const goBack = () => (at > 0 ? history.back() : up());
 let shownName = null;
 function setBar(s, dir) {
   tell();
-  const path = s.key, name = path ? base(path) : "", dot = name.lastIndexOf(".");
+  const path = s.key, name = s.kind === "settings" ? "設定" : path ? base(path) : "", dot = name.lastIndexOf(".");
   bar.classList.remove("away");
   $("#b-up").classList.toggle("none", !path);
+  const more = $("#b-more"), ic = path ? "dots" : "gear"; more.classList.toggle("none", s.kind === "settings");
+  if (more.dataset.ic !== ic) {
+    const first = !more.dataset.ic; more.dataset.ic = ic; more.innerHTML = icon(ic); more.setAttribute("aria-label", path ? "メニュー" : "設定");
+    if (!first && !reduced()) more.firstChild.animate([{ scale: 0.4, rotate: "-90deg" }, { scale: 1, rotate: "0deg" }], spring(FAST.stiff, FAST.damp));
+  }
   const html = !path ? `<span class="hint">検索、パスを開く</span>` : dot > 0 ? `<span class="stem">${esc(name.slice(0, dot))}</span><span>${esc(name.slice(dot))}</span>` : `<span class="stem">${esc(name)}</span>`;
   document.title = path ? name : "mado";
   if (html !== shownName) {
@@ -329,7 +348,7 @@ function setBar(s, dir) {
 }
 // その画面でいちばん使う操作。右下の大きなボタンに置く
 const FABS = { toc: ["toc", "目次"], find: ["search", "この中を検索"], paste: ["paste", "コピーしたパスを開く"], full: ["open", "全画面で開く"], tail: ["end", "末尾へ移動"] };
-const fabOf = (s) => (!s.key ? "paste" : s.stream ? "tail" : s.doc?.toc?.length > 1 ? "toc" : s.kind === "html" ? "full" : ["md", "code", "text", "table"].includes(s.kind) ? "find" : "");
+const fabOf = (s) => (!s.key ? "paste" : s.stream ? "tail" : s.doc?.toc?.length > 1 ? "toc" : s.kind === "html" ? (s.doc && !s.doc.view ? "" : "full") : ["md", "code", "text", "table"].includes(s.kind) ? "find" : "");
 const fab = $("#b-fab");
 function syncBar(s) {
   const k = fabOf(s); if (k === (fab.dataset.act || "")) return;
@@ -425,7 +444,7 @@ function putResults(html, enter) {
 }
 // 何も入力していないときは、次に開きそうなものを並べる
 async function suggest(n) {
-  const s = top(), here = s.key && s.kind !== "dir" ? s.key : "";
+  const s = top(), here = s.key && s.kind !== "dir" && s.kind !== "settings" ? s.key : "";
   const seen = seenFiles().filter((e) => e.p !== here).slice(0, 12);
   const past = seen.length ? group("最近開いたファイル", seen.map((e) => row(e, { where: true }))) : "";
   const d = here ? await Promise.race([getDoc(dirname(here)).catch(() => null), wait(400)]) : null;
@@ -480,7 +499,6 @@ function openMenu(entry) {
   const zoom = `<div class="zoom">${icon("size")}<span>文字の大きさ</span><button data-act="zoom-" aria-label="小さく">−</button><em id="zv">${Math.round(pref.zoom * 100)}%</em><button data-act="zoom+" aria-label="大きく">+</button></div>`;
   const rows = (h) => (h ? `<div class="group">${h}</div>` : "");
   target = { p, k: d.k };
-  if (!p) return openSheet("mado", rows(act("search", "search", "検索、パスを開く") + act("paste", "paste", "コピーしたパスを開く") + (native ? act("settings", "link", "PCとのつなぎ方") : "") + (tones ? act("dyn", "color", "色", pref.dyn === false ? "mado" : "壁紙に合わせる") : "") + zoom));
   const isDir = d.k === "dir", text = !other && ["md", "code", "text", "table"].includes(d.k);
   const pinned = store.get("pins", []).includes(p + (isDir ? "/" : ""));
   let h = "";
@@ -490,7 +508,7 @@ function openMenu(entry) {
     if (/\.(md|markdown|html?|csv|tsv)$/i.test(p)) h += act("source", "code", s.route.source ? "整形して表示" : "元の文字を表示");
     if (s.stream) h += act("tail", "end", "末尾へ移動");
     if (d.k === "code" && !s.stream) h += act("wrap", "wrap", "長い行の折り返し", pref.wrap ? "あり" : "なし");
-    if (d.k === "html") h += act("full", "open", "全画面で開く");
+    if (d.view) h += act("full", "open", "全画面で開く");
   }
   if (other && !isDir) h += act("folder", "dir", "入っているフォルダを開く");
   const quick = act("copy", "copy", "コピー") + act("share", "share", "共有") + act("pin", "pin", pinned ? "固定中" : "固定").replace('class="act"', `class="act${pinned ? " on" : ""}"`) +
@@ -501,12 +519,12 @@ function openMenu(entry) {
 let target = { p: "", k: "" };
 const redraw = () => { const s = top(); views.dir(s, s.doc); };
 const actions = {
-  search: () => openSearch(), paste: openPasted, find: openFind, settings: () => native.send("settings"), links: () => native.send("links"),
+  search: () => openSearch(), paste: openPasted, find: openFind, settings: () => native.send("settings"), links: () => native.send("links"), prefs: () => open("/settings"),
   sort: () => { setPref("sort", pref.sort === "new" ? "name" : "new"); redraw(); },
   grid: () => { setPref("grid", { ...pref.grid, [top().key]: !top().grid }); redraw(); },
   dots: () => { setPref("dots", !pref.dots); redraw(); },
   wrap: () => { setPref("wrap", !pref.wrap); $(".src", top().el)?.classList.toggle("wrap", pref.wrap); },
-  toc: openToc, dyn: () => { setPref("dyn", pref.dyn === false); paint(); },
+  toc: openToc,
   source: () => (top().route.source ? history.back() : open(urlOf(top().key), { source: true })),
   tail: () => top().stream.tail(),
   full: () => window.open(top().doc.view, "_blank", "noopener"),
@@ -593,6 +611,7 @@ document.addEventListener("click", (e) => {
   } else if (el.target === "_blank" && el.origin === location.origin && pathOf(el.pathname).path && !e.ctrlKey && !e.metaKey) { // 文書に貼られたmadoのリンク
     e.preventDefault(); open(el.pathname + el.hash);
   } else if (el.dataset.g != null) { tick(); home.pick(top(), el.dataset.g); }
+  else if (el.dataset.set) settings.press(top(), el);
   else if (el.dataset.act) { const a = el.dataset.act; const shut = a.startsWith("zoom") || closeSheet(); ["search", "find", "paste"].includes(a) ? shut.then(actions[a]) : actions[a](); }
   else if (el.dataset.toc) { closeSheet(); const h = document.getElementById(el.dataset.toc); h?.scrollIntoView({ behavior: "smooth" }); if (h) flash(h); }
   else if ("copy" in el.dataset) copy($("code", el.closest(".code")).textContent, el);
@@ -614,7 +633,7 @@ document.addEventListener("contextmenu", (e) => {
 });
 $("#b-up").onclick = up;
 $("#b-pill").onclick = () => openSearch();
-$("#b-more").onclick = () => openMenu();
+$("#b-more").onclick = () => (top().key ? openMenu() : open("/settings"));
 // 畳んだコードを、続きが伸びるように開く
 function unfold(el) {
   const pre = $("pre", el), h = pre.offsetHeight; el.classList.remove("long"); tick();
@@ -648,12 +667,25 @@ function paint() {
   for (const k in tones || {}) pref.dyn === false ? st.removeProperty("--" + k) : st.setProperty("--" + k, tones[k]);
   for (const m of $$("meta[name=theme-color]")) { m.removeAttribute("media"); m.content = colorOf("page"); }
 }
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paint);
+// 明暗や配色が変わったとき。図は描いた時点の色を持っているので、描き直す
+function restyle() {
+  applyPref(); paint();
+  for (const s of stack) if (s) dye(s.el);
+}
+night.addEventListener("change", () => pref.theme || restyle());
+settings.changed = (k, el) => {
+  if (k === "theme" && native) native.send("theme", pref.theme);
+  if (k !== "theme" && k !== "dyn") { applyPref(); stack.forEach((s) => s?.kind === "dir" && s.doc && views.dir(s, s.doc)); for (const x of $$(".src")) if (!x.querySelector("[data-body]")) x.classList.toggle("wrap", pref.wrap); return; }
+  if (reduced() || !document.startViewTransition || (k === "theme" && settings.was === isDark())) return restyle();
+  // 押した場所から、新しい色が円く広がる
+  const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  document.startViewTransition(restyle).ready.then(() => document.documentElement.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] }, { ...spring(120, 1), pseudoElement: "::view-transition-new(root)" })).catch(() => {});
+};
 const edges = (t, b) => { const st = document.documentElement.style; st.setProperty("--st", t + "px"); st.setProperty("--sb", b + "px"); };
 // 「戻る」をこの画面で受けるかを伝える。受けないときは、端末の標準の動きに任せる
 function tell() {
   if (!native) return;
-  const mine = sheetOpen() || search.open || zoom.open || !find.hidden || (at > 0 && at !== entry);
+  const mine = sheetOpen() || search.open || zoom.open || !find.hidden || (at > 0 && at !== entry) || top().inner;
   if (mine !== told) native.send("back", String((told = mine)));
 }
 for (const d of [search, $("#sheet"), zoom]) d.addEventListener("toggle", tell);
@@ -661,24 +693,29 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 addEventListener("online", () => mado.online());
 window.mado = {
   text: (t) => openText(t),
-  back() { if (zoom.open) zoom.close(); else if (sheetOpen()) closeSheet(); else if (search.open) closeSearch(); else if (!find.hidden) closeFind(); else if (at > 0) history.back(); },
+  back() { if (zoom.open) zoom.close(); else if (sheetOpen()) closeSheet(); else if (search.open) closeSearch(); else if (!find.hidden) closeFind(); else if (at > 0) history.back(); else if (top().inner) this.backInside(top()); },
+  // 最初の画面では、枠の中がもう戻れないことを、動きがないことで知る。次の「戻る」はアプリを閉じる
+  backInside(s) { s.stir = false; history.back(); setTimeout(() => { if (!s.stir && !s.dead) { s.deep = history.length; tell(); } }, 500); },
   // ほかのアプリのリンクから開いた画面では、「戻る」で元のアプリへ帰る
   link(url) { if (search.open) search.close(); if (sheetOpen()) closeSheet(); open(url); entry = at; tell(); },
   // つながり直したとき。失敗していた画面を読み直し、見張りを始め直す
   online() { const s = top(); if (s.failed) s.load(places[at]); else if (!s.key) home.load(s).catch(() => {}); else if (s.doc && s.live) s.watch(); },
   tones(t) { if (JSON.stringify(t) === JSON.stringify(tones)) return; store.set("tones", (tones = t)); paint(); },
-  app(v, links) { setPhone(v, links); const s = stack.find((s) => s && !s.key); if (s) home.sketch(s); },
+  app(v, links, own) { setPhone(v, links, own); for (const s of stack) if (s && !s.key) home.sketch(s); else if (s?.kind === "settings") settings.draw(s); },
   insets(t, b) { store.set("insets", [t, b]); edges(t, b); },
-  canPeel: () => !zoom.open && !sheetOpen() && !search.open && find.hidden && at > 0 && !!stack[at - 1],
+  canPeel: () => !zoom.open && !sheetOpen() && !search.open && find.hidden && at > 0 && !!stack[at - 1] && !top().inner, // 枠の中のHTMLが進んだ分は、先に枠の中で戻る
   peelStart() { if (!this.canPeel() || moving) return; const o = top(), u = stack[at - 1]; pair(u, o, { x: 1, done: (g) => { if (!g && o !== top()) o.kill(); } }); this.peel = moving; },
   peelMove(p) { if (this.peel && this.peel === moving) moving.track.set(1 - 0.32 * p); },
   peelCancel() { if (this.peel === moving) moving?.go(1); this.peel = null; },
-  peelCommit() { this.peel = null; this.back(); },
+  peelCommit() {
+    const m = this.peel, i = at; this.peel = null; this.back();
+    if (m) setTimeout(() => m === moving && at === i && m.go(1), 500); // 枠の中だけが戻ったときは、画面を元の位置へ直す
+  },
 };
 
 // ---- 起動 ----
 applyPref(); paint();
-if (native) { edges(...store.get("insets", [0, 0])); native.send("ready"); setTimeout(() => setPhone() || mado.app(0, true), 3000); } // 1.0.5 までのアプリは版を知らせてこない
+if (native) { edges(...store.get("insets", [0, 0])); native.send("ready"); native.send("theme", pref.theme); setTimeout(() => setPhone() || mado.app(0, true), 3000); } // 1.0.5 までのアプリは版を知らせてこない
 navigator.serviceWorker?.register("/sw.js").catch(() => {});
 {
   let shared = "";

@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,7 +17,7 @@ import (
 )
 
 // 手元のHTMLはスクリプトごと動かすが、このアプリとは別の出どころ(opaque origin)として隔離する。
-// 隔離したページが読めるのは、URLに入っている署名付きの範囲(HTMLのあるリポジトリかフォルダ)だけ。
+// 隔離したページが読めるのは、URLに入っている署名付きの範囲(HTMLのあるリポジトリかプロジェクト)だけ。
 
 const sandboxCSP = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-pointer-lock"
 
@@ -56,52 +55,67 @@ func (s *Server) viewScope(file string) string {
 	if s.fence.isRoot(dir) {
 		return file // ホーム直下のHTMLに、ホーム全体を読ませない
 	}
-	return dir
+	// gitで管理していないプロジェクトも、1つのフォルダとして扱う。隣のフォルダの画像を並べたHTMLが多い。
+	for _, base := range append([]string{s.names.projects}, s.fence.hidden...) {
+		if rest, ok := under(base, dir); ok && base != "" && rest != "" {
+			first, _, _ := strings.Cut(rest, "/")
+			return base + "/" + first
+		}
+	}
+	return s.topIndex(dir)
 }
 
-func (s *Server) viewURL(n *Node) string {
-	scope := s.viewScope(n.path)
-	return "/view/" + s.sign(scope) + "." + b64.EncodeToString([]byte(scope)) + (&url.URL{Path: n.path}).EscapedPath()
+func (s *Server) token(file string) string {
+	scope := s.viewScope(file)
+	return "/view/" + s.sign(scope) + "." + b64.EncodeToString([]byte(scope))
 }
 
-var rootRef = regexp.MustCompile(`(\s(?:src|href)=["'])/([^/"'][^"'?#]*)`)
+func (s *Server) viewURL(n *Node) string { return s.token(n.path) + escape(n.path) }
 
-// 隔離中は localStorage に触れただけで例外になる。ページが止まらないように、その場限りの代用品を置く。
-const storageShim = `<script>(()=>{const mk=()=>{const m=new Map;return{getItem:k=>m.has(k+"")?m.get(k+""):null,setItem:(k,v)=>void m.set(k+"",v+""),removeItem:k=>void m.delete(k+""),clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}}};for(const n of["localStorage","sessionStorage"])Object.defineProperty(window,n,{value:mk(),configurable:true})})()</script>`
-
-func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
-	token, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/view/"), "/")
+// readToken は、署名を確かめてから、URLに入っている範囲を取り出す。
+func (s *Server) readToken(path string) (token, scope, rest string, ok bool) {
+	token, rest, _ = strings.Cut(strings.TrimPrefix(path, "/view/"), "/")
 	sig, enc, _ := strings.Cut(token, ".")
 	raw, err := b64.DecodeString(enc)
-	scope := string(raw)
-	if err != nil || !hmac.Equal([]byte(sig), []byte(s.sign(scope))) {
+	scope = string(raw)
+	return "/view/" + token, scope, "/" + rest, err == nil && hmac.Equal([]byte(sig), []byte(s.sign(scope)))
+}
+
+func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
+	token, scope, p, ok := s.readToken(r.URL.Path)
+	if !ok {
 		http.Error(w, "リンクが無効です", http.StatusForbidden)
 		return
 	}
 	h := w.Header()
 	h.Set("Content-Security-Policy", sandboxCSP)
 	h.Set("Access-Control-Allow-Origin", "*") // 隔離中のページは出どころが null になるため。範囲は署名で絞っている
-	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Referrer-Policy", "same-origin")   // CSSとモジュールが自分の場所を伝え、fromSite がそれを使う。外のサイトには何も送らない
 
-	p := "/" + rest
-	if strings.HasSuffix(p, "/") {
-		p += "index.html"
+	if r.Method == "OPTIONS" {
+		h.Set("Access-Control-Allow-Headers", "*")
+		h.Set("Access-Control-Max-Age", "600")
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
-	n, err := s.fence.Resolve(p)
-	if err == nil && (!within(n.path, scope) || n.info.IsDir()) {
-		err = errOutside
-	}
-	// リンクをたどった先も範囲の中にあることを確かめる。
-	if err == nil {
-		realScope, e := filepath.EvalSymlinks(scope)
-		if e != nil || !within(n.real, realScope) {
-			err = errOutside
-		}
+
+	n, err := s.inScope(p, scope)
+	if err != nil && errors.Is(err, fs.ErrNotExist) {
+		n, err = s.nearPart(p, scope)
 	}
 	if err != nil {
 		fail(w, err)
 		return
 	}
+	if n.info.IsDir() {
+		if strings.HasSuffix(p, "/") {
+			fail(w, fs.ErrNotExist)
+			return
+		}
+		http.Redirect(w, r, token+escape(n.path)+"/", http.StatusTemporaryRedirect)
+		return
+	}
+	s.parts.used(scope, n)
 	if kindOf(n.path) != KHTML {
 		serveFile(w, r, n, func(ct string) string { return ct })
 		return
@@ -111,17 +125,8 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	// 「/assets/app.js」のような、公開先の一番上から始まる指定を、HTMLの隣にあるファイルへ向ける。
-	dir := filepath.Dir(n.real)
-	src = rootRef.ReplaceAllFunc(src, func(m []byte) []byte {
-		g := rootRef.FindSubmatch(m)
-		if ref, err := url.PathUnescape(string(g[2])); err == nil {
-			if _, err := os.Stat(filepath.Join(dir, ref)); err == nil {
-				return append(append([]byte{}, g[1]...), g[2]...)
-			}
-		}
-		return m
-	})
+	site := s.openSite(n.path, scope, token, src)
+	src = site.rewrite(src)
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	if cs := regexp.MustCompile(`(?i)<meta[^>]+charset=["']?([\w-]+)`).FindSubmatch(src[:min(len(src), 1024)]); cs != nil {
 		h.Set("Content-Type", "text/html; charset="+string(cs[1]))
@@ -134,7 +139,7 @@ func (s *Server) handleView(w http.ResponseWriter, r *http.Request) {
 		at = i + 1
 	}
 	w.Write(src[:at])
-	w.Write([]byte(storageShim))
+	w.Write(site.shim())
 	w.Write(src[at:])
 }
 

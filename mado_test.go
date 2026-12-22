@@ -194,7 +194,7 @@ func TestViewScope(t *testing.T) {
 	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Security-Policy"), "sandbox ") || strings.Contains(w.Header().Get("Content-Security-Policy"), "same-origin") {
 		t.Fatalf("隔離されていない: %d %v", w.Code, w.Header())
 	}
-	if !strings.Contains(w.Body.String(), `src="app.js"`) {
+	if !strings.Contains(w.Body.String(), `<script src="`+strings.TrimSuffix(page, "page.html")+`app.js">`) {
 		t.Error("一番上から始まる指定が隣のファイルに向いていない")
 	}
 	prefix := strings.TrimSuffix(page, home+"/p/page.html")
@@ -203,12 +203,93 @@ func TestViewScope(t *testing.T) {
 			t.Errorf("%s: %d、期待は %d", p, w.Code, want)
 		}
 	}
+	write(t, home+"/p/proj/review/page.html", `<img src="../shots/a.png">`)
+	write(t, home+"/p/proj/shots/a.png", "")
+	n, _ = s.fence.Resolve(home + "/p/proj/review/page.html")
+	prefix = strings.TrimSuffix(s.viewURL(n), "/review/page.html")
+	if a, b := get(h, prefix+"/shots/a.png").Code, get(h, strings.TrimSuffix(prefix, "proj")+"app.js").Code; a != 200 || b != 403 {
+		t.Errorf("プロジェクトの中は %d、外は %d", a, b)
+	}
+	prefix = strings.TrimSuffix(page, home+"/p/page.html")
 	if w := get(h, "/view/AAAA"+prefix[10:]+home+"/p/app.js"); w.Code != 403 {
 		t.Errorf("署名が違うのに %d", w.Code)
 	}
 	top, _ := s.fence.Resolve(home + "/top.html")
 	if w := get(h, strings.TrimSuffix(s.viewURL(top), "top.html")+"top.txt"); w.Code != 403 {
 		t.Errorf("ホーム直下のHTMLが隣のファイルを読めた: %d", w.Code)
+	}
+}
+
+// 公開して使う前提のサイトを、サーバーを立てたときと同じように開けるか。
+func TestSite(t *testing.T) {
+	home, _, h := setup(t)
+	web := home + "/other/web"
+	about := `<!doctype html><html><head><link rel="stylesheet" href="/css/a.css?v=1"><style>b{background:url(/img/b.png)}</style><meta http-equiv="refresh" content="9; url=/about/">` +
+		`<script type="module" src="/js/m.js"></script></head><body><a href="/about">x</a><img srcset="/img/b.png 1x, /img/c.png 2x"><script>import("/js/n.js")</script></body></html>`
+	for p, body := range map[string]string{"/dist/index.html": about, "/dist/about/index.html": about, "/dist/css/a.css": "", "/dist/js/m.js": "", "/dist/js/n.js": "", "/dist/img/b.png": "", "/dist/img/c.png": "", "/dist/plain.html": "x",
+		"/index.html": `<script type="module" src="/src/main.tsx"></script>`, "/src/main.tsx": "", "/public/icon.svg": "<svg/>", "/raw/index.html": `<script type="module" src="./main.tsx"></script>`} {
+		write(t, web+p, body)
+	}
+	doc := func(p string) (d Doc) {
+		if err := json.Unmarshal(get(h, "/api/doc?p="+url.QueryEscape(web+p)).Body.Bytes(), &d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	d := doc("/dist/about/index.html")
+	if !strings.HasSuffix(d.Site, web+"/dist") {
+		t.Fatalf("一番上が dist ではない: %s", d.Site)
+	}
+	body := get(h, d.View).Body.String()
+	for _, want := range []string{`href="` + d.Site + `/css/a.css?v=1"`, `url(` + d.Site + `/img/b.png)`, `url=` + d.Site + `/about/"`, `src="` + d.Site + `/js/m.js"`, `<a href="/about">`,
+		`srcset="` + d.Site + `/img/b.png 1x, ` + d.Site + `/img/c.png 2x"`, `import("` + d.Site + `/js/n.js")`, `data-at="/about/"`, `<base href="` + d.Site + `/about/">`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%s がない", want)
+		}
+	}
+	for path, want := range map[string]string{"/about": d.Site + "/about/", "/about/": "", "/plain": "", "/no": "404"} {
+		w := get(h, d.Site+path)
+		if got := w.Header().Get("Location"); got != strings.TrimPrefix(want, "404") || (want == "404") != (w.Code == 404) {
+			t.Errorf("%s: %d %s", path, w.Code, got)
+		}
+	}
+	// CSSとモジュールの中の指定は、読みに来た側の場所を手がかりに送り直す
+	from := func(path, ref string) *httptest.ResponseRecorder { return get(h, path, "Referer", "http://pc:1"+ref) }
+	if w := from("/img/b.png?x=1", d.Site+"/css/a.css"); w.Code != 307 || w.Header().Get("Location") != d.Site+"/img/b.png?x=1" {
+		t.Errorf("CSSの中の指定: %d %v", w.Code, w.Header())
+	}
+	if w := from("/.env", d.Site+"/css/a.css"); w.Code != 404 {
+		t.Errorf("範囲の外か秘密のファイルへ送った: %d", w.Code)
+	}
+	if w := from("/img/b.png", "/view/AAAA"+d.Site[10:]+"/css/a.css"); w.Code != 403 {
+		t.Errorf("署名が違うのに %d", w.Code)
+	}
+	if w := get(h, "/api/home", "Referer", "http://pc:1"+d.Site+"/css/a.css"); w.Code != 404 {
+		t.Errorf("サイトから mado の中身を読めた: %d", w.Code)
+	}
+	// ビルド前のHTMLは、ビルド済みのものへ。なければ理由を示す
+	if d := doc("/index.html"); !strings.HasSuffix(d.View, "/dist/index.html") || d.Note == "" {
+		t.Errorf("ビルド済みを選んでいない: %+v", d)
+	}
+	if d := doc("/raw/index.html"); d.View != "" || d.Note == "" {
+		t.Errorf("動かないHTMLを開いた: %+v", d)
+	}
+	if d := doc(""); d.Page != web+"/dist/index.html" {
+		t.Errorf("フォルダの入り口: %q", d.Page)
+	}
+	if w := get(h, strings.TrimSuffix(d.Site, "dist")+"index.html"); w.Code != 403 {
+		t.Errorf("範囲の外を読めた: %d", w.Code)
+	}
+
+	// 読んだ部品が変わったときだけ、版が進む
+	v := doc("/dist/about/index.html").Version
+	get(h, d.Site+"/css/a.css")
+	if now := doc("/dist/about/index.html").Version; now != v {
+		t.Error("読んだだけで版が変わった")
+	}
+	write(t, web+"/dist/css/a.css", "b{}")
+	if now := doc("/dist/about/index.html").Version; now == v {
+		t.Error("部品の変更に気づかない")
 	}
 }
 

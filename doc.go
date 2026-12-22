@@ -37,6 +37,8 @@ type Doc struct {
 	TOC     []Heading `json:"toc,omitempty"`
 	Lines   int       `json:"lines,omitempty"`
 	View    string    `json:"view,omitempty"`  // html を隔離して開くURL
+	Site    string    `json:"site,omitempty"`  // そのHTMLにとっての一番上のURL
+	Page    string    `json:"page,omitempty"`  // フォルダをサイトとして開くときの入り口
 	Chunk   *Chunk    `json:"chunk,omitempty"` // 大きなテキストの最初の1回分
 	Note    string    `json:"note,omitempty"`
 	Entries []Hit     `json:"ls,omitempty"`
@@ -57,7 +59,13 @@ func fileVersion(info fs.FileInfo) string {
 // version は中身が変わったかを調べる印。フォルダは、直下の項目の更新も含める。
 func (s *Server) version(n *Node) string {
 	if !n.info.IsDir() {
-		return fileVersion(n.info)
+		v := fileVersion(n.info)
+		if kindOf(n.path) == KHTML {
+			if page, _ := s.sitePage(n); page != nil {
+				v += fmt.Sprintf(".%d", s.parts.version(s.viewScope(page.path)))
+			}
+		}
+		return v
 	}
 	entries, _ := s.list(n)
 	return dirVersion(entries)
@@ -151,9 +159,12 @@ func (s *Server) buildDoc(n *Node, source bool) (*Doc, error) {
 		d.Kind = KDir
 		d.Entries, d.Hidden = s.list(n)
 		d.Version = dirVersion(d.Entries)
+		if p, raw := s.pageOf(n.real); !raw && p != "" {
+			d.Page = n.path + strings.TrimPrefix(p, n.real)
+		}
 		return d, nil
 	}
-	d.Version = fileVersion(n.info)
+	d.Version = s.version(n)
 	d.Kind = kindOf(filepath.Base(n.path))
 
 	switch d.Kind {
@@ -161,7 +172,12 @@ func (s *Server) buildDoc(n *Node, source bool) (*Doc, error) {
 		return d, nil
 	case KHTML:
 		if !source {
-			d.View = s.viewURL(n)
+			page, note := s.sitePage(n)
+			if d.Note = note; page != nil {
+				src, _ := os.ReadFile(page.real)
+				t := s.openSite(page.path, s.viewScope(page.path), s.token(page.path), src)
+				d.View, d.Site = s.viewURL(page), t.token+escape(t.root)
+			}
 			return d, nil
 		}
 	case KOther:

@@ -3,13 +3,16 @@ package jp.mado
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.UiModeManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.verify.domain.DomainVerificationManager
 import android.content.pm.verify.domain.DomainVerificationUserState
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -151,7 +154,7 @@ class MainActivity : Activity() {
     private fun pushApp() {
         val linked = Build.VERSION.SDK_INT < 31 || getSystemService(DomainVerificationManager::class.java).getDomainVerificationUserState(packageName)
             ?.let { it.isLinkHandlingAllowed && it.hostToStateMap.values.none { state -> state == DomainVerificationUserState.DOMAIN_STATE_NONE } } ?: true
-        js("window.mado&&mado.app(${BuildConfig.VERSION_CODE},$linked)")
+        js("window.mado&&mado.app(${BuildConfig.VERSION_CODE},$linked,${link.node != null})")
     }
 
     // ---- 画面の部品 ----
@@ -192,6 +195,7 @@ class MainActivity : Activity() {
                     "clipboard" -> reply.postMessage(JSONObject().put("type", "clipboard").put("data", clipboard().primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()).toString())
                     "share" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, data), null))
                     "settings" -> settings()
+                    "theme" -> theme(data)
                     "links" -> linkSettings()
                 }
             }
@@ -296,6 +300,25 @@ class MainActivity : Activity() {
             if (id != 0) tones.put("$key$tone", "#%06x".format(getColor(id) and 0xffffff))
         }
         js("window.mado&&mado.tones($tones)")
+    }
+
+    // ---- 設定で選んだ明暗。端末が覚えるので、次の起動画面から同じ色になる ----
+    private fun theme(name: String) {
+        if (Build.VERSION.SDK_INT < 31) return
+        getSystemService(UiModeManager::class.java).setApplicationNightMode(
+            when (name) { "light" -> UiModeManager.MODE_NIGHT_NO; "dark" -> UiModeManager.MODE_NIGHT_YES; else -> UiModeManager.MODE_NIGHT_AUTO }, // AUTO は端末の設定に従う
+        )
+    }
+    // 画面を作り直すと読みかけの場所が揺れるので、色だけを塗り替える
+    override fun onConfigurationChanged(now: Configuration) {
+        super.onConfigurationChanged(now)
+        setTheme(R.style.App)
+        val light = resources.getBoolean(R.bool.light); val page = getColor(R.color.page)
+        window.setBackgroundDrawable(ColorDrawable(page))
+        web.setBackgroundColor(page); cover.paint()
+        val both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (light) both else 0, both)
+        pushTones()
     }
 
     // ---- 戻る。画面が受けるときだけ割り込み、それ以外は端末の標準の動きに任せる ----

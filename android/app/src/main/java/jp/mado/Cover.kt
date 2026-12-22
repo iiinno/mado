@@ -17,13 +17,12 @@ import android.widget.TextView
 /** PCにつながるまでの案内。画面の上に重ね、つながれば消える。 */
 class Cover(context: Context) : FrameLayout(context) {
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private val title = text(24f, R.color.text, bold = true)
-    private val body = text(16f, R.color.text2)
-    private val main = button(true)
-    private val sub = button(false)
+    private val title = text(24f, bold = true)
+    private val body = text(16f)
+    private val main = button()
+    private val sub = button()
 
     init {
-        setBackgroundColor(context.getColor(R.color.page))
         isClickable = true
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -34,6 +33,14 @@ class Cover(context: Context) : FrameLayout(context) {
         }
         addView(box, LayoutParams(minOf(dp(420), resources.displayMetrics.widthPixels - dp(48)), LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         visibility = GONE
+        paint()
+    }
+
+    /** 明暗が変わったら、色だけを塗り替える。 */
+    fun paint() {
+        setBackgroundColor(context.getColor(R.color.page))
+        for ((view, color) in listOf(title to R.color.text, body to R.color.text2, main to R.color.on_action, sub to R.color.on_soft)) view.setTextColor(context.getColor(color))
+        for ((view, color) in listOf(main to R.color.action, sub to R.color.soft)) (view.tag as GradientDrawable).setColor(context.getColor(color))
     }
 
     fun show(head: String, text: String, first: Pair<String, () -> Unit>? = null, second: Pair<String, () -> Unit>? = null) {
@@ -57,17 +64,17 @@ class Cover(context: Context) : FrameLayout(context) {
     private fun params(top: Int, height: Int = 0) =
         LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, if (height > 0) dp(height) else LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
 
-    private fun text(size: Float, color: Int, bold: Boolean = false) = TextView(context).apply {
+    private fun text(size: Float, bold: Boolean = false) = TextView(context).apply {
         textSize = size
-        setTextColor(context.getColor(color))
         setLineSpacing(0f, 1.3f)
         if (bold) typeface = Typeface.DEFAULT_BOLD
     }
 
     @SuppressLint("ClickableViewAccessibility") // 押した形を変えるだけで、押す処理は標準に任せる
-    private fun button(filled: Boolean) = text(16f, if (filled) R.color.on_action else R.color.on_soft, bold = true).apply {
+    private fun button() = text(16f, bold = true).apply {
         gravity = Gravity.CENTER
-        val shape = GradientDrawable().apply { cornerRadius = dp(28).toFloat(); setColor(context.getColor(if (filled) R.color.action else R.color.soft)) }
+        val shape = GradientDrawable().apply { cornerRadius = dp(28).toFloat() }
+        tag = shape
         val mask = GradientDrawable().apply { cornerRadius = dp(28).toFloat(); setColor(-1) }
         background = RippleDrawable(ColorStateList.valueOf(0x33808080), shape, mask)
         val bend = ValueAnimator.ofFloat(28f, 12f).setDuration(140)

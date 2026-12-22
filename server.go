@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"html"
+	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -33,6 +34,7 @@ type Server struct {
 	key    []byte
 	data   string
 	thumbs chan struct{}
+	parts  Parts
 
 	build  string // 画面側ファイルの版。中身が変わればURLも変わる
 	vendor string // 外部の部品だけの版。画面を直しても変わらず、端末に残せる
@@ -101,7 +103,17 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Security-Policy", appCSP)
 		w.Write(s.shell)
 	}
-	mux.HandleFunc("/", page) // どのパスを指すかは画面側が読み取る
+	// どのパスを指すかは画面側が読み取る。開いているサイトが枠の中で移ってきたときは、行き先を親の画面へ伝え、サイトのフォルダの中で開き直す
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Sec-Fetch-Dest") != "iframe" {
+			page(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts")
+		w.Header().Set("Cache-Control", "no-store")
+		io.WriteString(w, `<script>parent.postMessage({mado:"open",to:location.pathname+location.search+location.hash},"*")</script>`)
+	})
 	mux.HandleFunc("/api/", http.NotFound)
 	mux.HandleFunc("/favicon.ico", http.NotFound)
 
@@ -161,6 +173,10 @@ func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		if from, ok := sitePart(r); ok {
+			s.fromSite(w, r, from)
+			return
+		}
 		root.ServeHTTP(w, r)
 	})
 }

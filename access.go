@@ -129,7 +129,8 @@ func (a *Access) check(ctx context.Context, ip string) (string, bool) {
 
 func (a *Access) Wrap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" && r.Method != "HEAD" {
+		// OPTIONS は、隔離したHTMLが独自のヘッダーを付けて読む前に、ブラウザが送る問い合わせ
+		if r.Method != "GET" && r.Method != "HEAD" && (r.Method != "OPTIONS" || !strings.HasPrefix(r.URL.Path, "/view/")) {
 			http.Error(w, "読み取り専用です", http.StatusMethodNotAllowed)
 			return
 		}
@@ -143,8 +144,9 @@ func (a *Access) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		// 他サイトのページからの読み込みを断る。リンクで開く操作と、隔離したHTMLの部品だけは通す。
+		_, part := sitePart(r)
 		if r.Header.Get("Sec-Fetch-Site") == "cross-site" && r.Header.Get("Sec-Fetch-Mode") != "navigate" &&
-			!strings.HasPrefix(r.URL.Path, "/view/") {
+			!strings.HasPrefix(r.URL.Path, "/view/") && !part {
 			http.Error(w, "他のサイトからは読み込めません", http.StatusForbidden)
 			return
 		}
