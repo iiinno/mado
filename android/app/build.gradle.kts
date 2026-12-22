@@ -37,7 +37,7 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro")
             signingConfig = signingConfigs.findByName("own")
-            ndk { abiFilters += "arm64-v8a" }
+            ndk { abiFilters += providers.gradleProperty("abi").getOrElse("arm64-v8a") } // エミュレーターでは -Pabi=x86_64
         }
         debug {
             applicationIdSuffix = ".test"

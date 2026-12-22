@@ -2,7 +2,7 @@
 
 PCのファイルを、Tailscale経由でスマートフォンから読むための閲覧専用ビューアです。先にダウンロードしなくても、必要な部分だけを読み込んで表示します。表示した画像などは、ブラウザの一時保存に残ることがあります。
 
-サーバーはGoの実行ファイル1つで動きます。画面はブラウザで動き、Androidではホーム画面に追加してアプリのように使えます。
+サーバーはGoの実行ファイル1つで動きます。スマートフォンでは、Androidアプリかブラウザで使います。
 
 ## 表示できる形式
 
@@ -29,13 +29,36 @@ make install
 
 コードを変えたときは `make deploy` を実行します。`config.json` だけを変えたときは `systemctl --user restart mado` を実行します。
 
+## Androidアプリ
+
+```bash
+make apk
+```
+
+`dist/mado.apk` ができます。スマートフォンのブラウザで次のURLを開くと、APKを保存できます。インストールするときに、提供元の許可を求められます。対象はAndroid 11以降の64ビットARM端末です。
+
+`https://<PCの名前>:8600/raw/<このリポジトリの絶対パス>/dist/mado.apk?save`
+
+アプリは、次の順でPCへの経路を選びます。
+
+1. スマートフォンのTailscaleがオンなら、その接続を使います。
+2. オフなら、アプリに内蔵したTailscaleで接続します。初回だけ、ブラウザでTailscaleにログインします。tailnetには `mado-android` という端末が1台増えます。
+
+内蔵したTailscaleへのログインとログアウトは、トップ画面のメニューにある「PCとのつなぎ方」からも行えます。ログアウトしても端末の登録が残る場合は、Tailscaleの管理画面で削除します。
+
+接続先のURLは、ビルドするときに埋め込みます。PCの名前を変えたら、`make apk` で作り直します。
+
+署名の鍵は、最初の `make apk` で `data/android.jks` に作ります。パスワードは `data/android.properties` にあります。どちらもGitには入りません。鍵をなくすと上書き更新ができず、アプリを一度アンインストールすることになるので、2つとも控えておきます。
+
+ビルドには、JDK 21、Android SDK、NDKを使います。場所を指定しなければ、`~/.local/opt/jdk-21` と `~/.local/opt/android-sdk` を使います。
+
 ## ファイルの開き方
 
 - チャットでパスをコピーし、madoの貼り付けボタンを押します。`main.go:42` のような行番号も読み取ります。
-- Androidの共有メニューでmadoを選びます。ホーム画面に追加したあとに使えます。
+- Androidの共有メニューでmadoを選びます。アプリを入れるか、ホーム画面に追加すると使えます。
 - PCで `bin/mado link <パス>` を実行すると、スマートフォンで開けるURLを表示します。
 
-URLは `https://<PCの名前>:8600/f/<絶対パス>` の形です。
+URLは `https://<PCの名前>:8600/f/<絶対パス>` の形です。URLをアプリで直接開くには、「PCとのつなぎ方」の「madoのリンクをこのアプリで開く設定」で許可します。この項目はAndroid 12以降で表示します。
 
 ## 公開する範囲
 
@@ -58,6 +81,7 @@ HTMLは、同じGitリポジトリの中か、リポジトリの外にある場�
 | `index.go` | ファイル名の検索と「最近の変更」 |
 | `doc.go`、`markdown.go`、`highlight.go` | 表示する内容の作成 |
 | `sandbox.go` | HTMLの隔離とファイルの配信 |
+| `android/` | Androidアプリ。`android/core/` は内蔵したTailscaleの部分 |
 | `web/` | 画面。`web/vendor/` はPDF.js、KaTeX、Mermaidの配布物 |
 
 止めるときは `systemctl --user disable --now mado` と `tailscale serve --https=8600 off` を実行します。
