@@ -1,0 +1,11 @@
+{
+  "id": "/", "name": "mado", "short_name": "mado", "description": "PCのファイルを開く窓", "lang": "ja",
+  "start_url": "/", "scope": "/", "display": "standalone", "background_color": "#0e1415", "theme_color": "#0e1415",
+  "icons": [
+    { "src": "/a/__BUILD__/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/a/__BUILD__/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/a/__BUILD__/icons/mask-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "share_target": { "action": "/share", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } },
+  "launch_handler": { "client_mode": "navigate-existing" }
+}

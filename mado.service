@@ -1,0 +1,17 @@
+[Unit]
+Description=mado (スマホ用ファイルビューア)
+After=network.target
+
+[Service]
+ExecStart=%h/プロジェクト/mado/bin/mado serve
+Restart=on-failure
+RestartSec=2
+Nice=5
+MemoryMax=1G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadOnlyPaths=%h
+ReadWritePaths=%h/プロジェクト/mado/data
+
+[Install]
+WantedBy=default.target

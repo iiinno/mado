@@ -1,0 +1,347 @@
+package main
+
+import (
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"html"
+	"io/fs"
+	"log"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/klauspost/compress/gzhttp"
+)
+
+//go:embed all:web
+var embedded embed.FS
+
+type Server struct {
+	fence  *Fence
+	index  *Index
+	places []Place
+	key    []byte
+	data   string
+	thumbs chan struct{}
+
+	build string // 画面側ファイルの版。中身が変わればURLも変わる
+	shell []byte
+	web   fs.FS
+}
+
+const appCSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; " +
+	"media-src 'self'; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+func fail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, errOutside), errors.Is(err, errSecret):
+		http.Error(w, err.Error(), http.StatusForbidden)
+	case errors.Is(err, fs.ErrNotExist):
+		http.Error(w, "ファイルが見つかりません", http.StatusNotFound)
+	case errors.Is(err, fs.ErrPermission):
+		http.Error(w, "PC側で読み取りが許可されていません", http.StatusForbidden)
+	default:
+		log.Print(err)
+		http.Error(w, "読み込めませんでした: "+err.Error(), http.StatusInternalServerError)
+	}
+}
+
+func sendJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
+}
+
+func rawHeaders(w http.ResponseWriter) {
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+}
+
+func (s *Server) prepareWeb(web fs.FS) error {
+	h := fnv.New64a()
+	if err := fs.WalkDir(web, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(web, p)
+		h.Write([]byte(p))
+		h.Write(b)
+		return err
+	}); err != nil {
+		return err
+	}
+	s.web, s.build = web, fmt.Sprintf("%x", h.Sum64())
+	page, err := fs.ReadFile(web, "index.html")
+	s.shell = []byte(strings.NewReplacer("__BUILD__", s.build, "__HOME__", html.EscapeString(s.fence.home)).Replace(string(page)))
+	return err
+}
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	page := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Security-Policy", appCSP)
+		w.Write(s.shell)
+	}
+	mux.HandleFunc("/{$}", page)
+	mux.HandleFunc("/f/", page)
+	mux.HandleFunc("/share", page)
+
+	static := func(name, cache string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			b, err := fs.ReadFile(s.web, name)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			if ct := mimeTypes[extOf(name)]; ct != "" {
+				w.Header().Set("Content-Type", ct)
+			}
+			w.Header().Set("Cache-Control", cache)
+			w.Write([]byte(strings.ReplaceAll(string(b), "__BUILD__", s.build)))
+		}
+	}
+	mux.HandleFunc("/sw.js", static("sw.js", "no-cache"))
+	mux.HandleFunc("/manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/manifest+json")
+		static("manifest.webmanifest", "no-cache")(w, r)
+	})
+	assets := http.FileServerFS(s.web)
+	mux.HandleFunc("/a/{build}/", func(w http.ResponseWriter, r *http.Request) {
+		// 更新の直後は、古い画面が前の版のURLで部品を取りに来る。今の版を返し、保存はさせない。
+		cache := "public, max-age=31536000, immutable"
+		if r.PathValue("build") != s.build {
+			cache = "no-store"
+		}
+		if ct := mimeTypes[extOf(r.URL.Path)]; ct != "" {
+			w.Header().Set("Content-Type", ct)
+		}
+		w.Header().Set("Cache-Control", cache)
+		http.StripPrefix("/a/"+r.PathValue("build"), assets).ServeHTTP(w, r)
+	})
+
+	mux.HandleFunc("/api/home", s.handleHome)
+	mux.HandleFunc("/api/doc", s.handleDoc)
+	mux.HandleFunc("/api/chunk", s.handleChunk)
+	mux.HandleFunc("/api/search", s.handleSearch)
+
+	small, err := gzhttp.NewWrapper(gzhttp.EnableZstd(true), gzhttp.PreferZstd(true), gzhttp.MinSize(600))
+	if err != nil {
+		log.Fatal(err)
+	}
+	root := http.NewServeMux()
+	root.Handle("/", small(mux))
+	// 動画や画像は Range のまま流し、更新の通知はためずに送るので、圧縮を通さない。
+	root.HandleFunc("/raw/", s.handleRaw)
+	root.HandleFunc("/thumb", s.handleThumb)
+	root.HandleFunc("/view/", s.handleView)
+	root.HandleFunc("/api/watch", s.handleWatch)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		root.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
+	n, err := s.fence.Resolve(strings.TrimPrefix(r.URL.Path, "/raw"))
+	if err == nil && n.info.IsDir() {
+		err = errOutside
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	rawHeaders(w)
+	if r.URL.Query().Has("save") {
+		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(filepath.Base(n.path)))
+	}
+	serveFile(w, r, n, inert)
+}
+
+// inert は、スクリプトとして読み込まれないように、実行できる形式をただの文字として扱う。
+func inert(ct string) string {
+	if strings.Contains(ct, "html") || strings.Contains(ct, "javascript") || strings.Contains(ct, "css") {
+		return "text/plain; charset=utf-8"
+	}
+	return ct
+}
+
+func (s *Server) handleDoc(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	n, err := s.fence.Resolve(q.Get("p"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	d, err := s.buildDoc(n, q.Has("source"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	sendJSON(w, d)
+}
+
+func (s *Server) handleChunk(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	n, err := s.fence.Resolve(q.Get("p"))
+	if err == nil && n.info.IsDir() {
+		err = errOutside
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	from, end := int64(-1), n.info.Size()
+	if v := q.Get("from"); v != "" {
+		from, err = strconv.ParseInt(v, 10, 64)
+	} else if v := q.Get("before"); v != "" {
+		end, err = strconv.ParseInt(v, 10, 64)
+	}
+	if err != nil || end < 0 || (q.Has("from") && from < 0) {
+		http.Error(w, "読み出す位置が正しくありません", http.StatusBadRequest)
+		return
+	}
+	c, err := readChunk(n, from, end)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	sendJSON(w, c)
+}
+
+var recentGroups = map[string][]Kind{
+	"doc": {KMd, KPDF, KTable, KText}, "web": {KHTML}, "media": {KImage, KVideo, KAudio}, "code": {KCode},
+}
+
+func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	snap := s.index.Current()
+	if q.Has("fresh") || snap.started.IsZero() {
+		snap = s.index.Since(time.Now().Add(-3 * time.Second))
+	}
+	kinds := recentGroups[q.Get("g")]
+	want := func(k Kind) bool {
+		for _, x := range kinds {
+			if x == k {
+				return true
+			}
+		}
+		return len(kinds) == 0
+	}
+	places := []Hit{}
+	for _, p := range s.places {
+		if n, err := s.fence.Resolve(p.Path); err == nil {
+			places = append(places, Hit{Path: n.path, Kind: KDir, Time: n.info.ModTime().UnixMilli()})
+		}
+	}
+	names := map[string]string{}
+	for _, p := range s.places {
+		names[p.Path] = p.Name
+	}
+	sendJSON(w, map[string]any{"places": places, "names": names, "recent": snap.Recent(want, 80, 4)})
+}
+
+var pastedLine = regexp.MustCompile(`(?::(\d+)(?::\d+)?|#L(\d+).*)$`)
+
+// pastedPath は、チャットからコピーした「/home/…/a.go:42」「file:///…」「~/…」を実在するファイルに直す。
+func (s *Server) pastedPath(q string) (*Node, int) {
+	q = strings.Trim(strings.TrimSpace(q), "`\"'<>()「」 ")
+	if u, err := url.Parse(q); err == nil && (u.Scheme == "file" || strings.HasPrefix(u.Scheme, "http") && strings.HasPrefix(u.Path, "/f/")) {
+		q = strings.TrimPrefix(u.Path, "/f")
+		if u.Fragment != "" {
+			q += "#" + u.Fragment
+		}
+	}
+	if rest, ok := strings.CutPrefix(q, "~/"); ok {
+		q = s.fence.home + "/" + rest
+	}
+	if n, err := s.fence.Resolve(q); err == nil {
+		return n, 0
+	}
+	if m := pastedLine.FindStringSubmatch(q); m != nil {
+		if n, err := s.fence.Resolve(strings.TrimSuffix(q, m[0])); err == nil {
+			line, _ := strconv.Atoi(m[1] + m[2])
+			return n, line
+		}
+	}
+	if dec, err := url.PathUnescape(q); err == nil && dec != q {
+		return s.pastedPath(dec)
+	}
+	return nil, 0
+}
+
+func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	if len(q) > 4096 {
+		http.Error(w, "検索語が長すぎます", http.StatusBadRequest)
+		return
+	}
+	snap := s.index.Current()
+	if snap.started.IsZero() {
+		snap = s.index.Since(time.Now())
+	} else {
+		go s.index.Since(time.Now().Add(-20 * time.Second))
+	}
+	out := map[string]any{"hits": snap.Search(strings.ReplaceAll(q, "/", " "), 60)}
+	if n, line := s.pastedPath(q); n != nil {
+		k := KDir
+		if !n.info.IsDir() {
+			k = kindOf(n.path)
+		}
+		out["exact"] = Hit{Path: n.path, Kind: k, Time: n.info.ModTime().UnixMilli(), Size: n.info.Size()}
+		out["line"] = line
+	}
+	sendJSON(w, out)
+}
+
+// handleWatch は、開いているファイルが変わったら版を送る。見ている間だけ確認する。
+func (s *Server) handleWatch(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Query().Get("p")
+	if _, err := s.fence.Resolve(p); err != nil {
+		fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	rc := http.NewResponseController(w)
+	last, idle := "", 0
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		v := "gone"
+		if n, err := s.fence.Resolve(p); err == nil {
+			v = s.version(n)
+		}
+		idle++
+		msg := ""
+		if v != last {
+			msg = "data: " + v + "\n\n"
+		} else if idle >= 20 {
+			msg = ": ping\n\n"
+		}
+		if msg != "" {
+			last, idle = v, 0
+			if _, err := w.Write([]byte(msg)); err != nil {
+				return
+			}
+			if err := rc.Flush(); err != nil {
+				return
+			}
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
