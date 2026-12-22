@@ -269,7 +269,7 @@ export default {
   "ダーク": "Dark",
   "端末に合わせる": "System",
   "アプリの中のTailscaleで接続中": "Connected via built-in Tailscale",
-  "スマホのTailscaleで接続中": "Connected via device Tailscale",
+  "スマホのTailscaleで接続中": "Connected via the Tailscale app",
   "PCとのつなぎ方": "PC connection",
   "設定済み": "On",
   "未設定": "Off",

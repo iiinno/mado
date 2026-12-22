@@ -12,10 +12,10 @@
     <string name="cant_connect_pc_check">Can\'t connect to your PC. Check that your PC is on and awake.</string>
     <string name="new_files">New files</string>
 
-    <string name="tailscale_needs_auth">Approve this device in the Tailscale admin console.</string>
+    <string name="tailscale_needs_auth">This device needs approval in the Tailscale admin console.</string>
 
     <string name="connect_pc_title">Connect to your PC</string>
-    <string name="connect_pc_body">Device Tailscale is off. Connect with built-in Tailscale to use mado without turning it on. You\'ll sign in to Tailscale in your browser once.</string>
+    <string name="connect_pc_body">Tailscale is off on this phone. Connect inside this app and you can leave it off. You\'ll sign in to Tailscale in your browser once.</string>
     <string name="connect_builtin">Connect in this app</string>
     <string name="open_tailscale">Open Tailscale app</string>
     <string name="waiting_login_title">Waiting for sign-in</string>
@@ -35,7 +35,7 @@
     <string name="sign_out">Sign out</string>
     <string name="open_links_setting">Open mado links in this app</string>
     <string name="connected_builtin">Connected via built-in Tailscale</string>
-    <string name="connected_device">Connected via device Tailscale</string>
+    <string name="connected_device">Connected via the Tailscale app</string>
     <string name="ai_app_title">AI app</string>
     <string name="check_pc_awake">Check that your PC is on and awake.</string>
     <string name="no_file_picker">No app available to pick files</string>
