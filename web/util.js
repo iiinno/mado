@@ -14,7 +14,20 @@ export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
 export const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 export const base = (p) => p.slice(p.lastIndexOf("/") + 1) || "/";
 export const dirname = (p) => p.slice(0, p.lastIndexOf("/")) || "/";
-export const urlOf = (p, line) => "/f" + encPath(p) + (line ? "#L" + line : "");
+// ファイルの場所と短いURLの対応。決まりは link.go と同じで、/mado/web/app.js:300、/~/ホームの中、/f/絶対パス の3つの形がある
+const { home: HOME, projects: PROJECTS } = document.body.dataset, TAKEN = document.body.dataset.taken.split(" ");
+const under = (dir, p) => (!dir ? null : p === dir ? "" : p.startsWith(dir + "/") ? p.slice(dir.length + 1) : null);
+export function urlOf(p, line) {
+  const own = under(PROJECTS, p), rest = under(HOME, p);
+  const u = own && !TAKEN.includes(own.split("/")[0]) ? "/" + encPath(own) : rest === null ? "/f" + encPath(p) : rest ? "/~/" + encPath(rest) : "/~";
+  return u + (line ? ":" + line : "");
+}
+export function pathOf(pathname) {
+  const [, raw, line] = pathname.match(/^(.*?)(?::(\d+))?$/s), all = decodeURIComponent(raw).replace(/\/+$/, "").slice(1), at = all.indexOf("/");
+  const first = at < 0 ? all : all.slice(0, at), rest = at < 0 ? "" : all.slice(at);
+  const path = first === "f" ? rest || "/" : first === "~" ? HOME + rest : !first || !PROJECTS || TAKEN.includes(first) ? "" : PROJECTS + "/" + all;
+  return { path, line: path && line ? +line : 0 };
+}
 export const rawURL = (p, v) => "/raw" + encPath(p) + (v ? "?v=" + v : "");
 export const thumbURL = (e) => `/thumb?p=${encodeURIComponent(e.p)}&v=${e.t.toString(36)}`;
 export const icon = (n) => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;

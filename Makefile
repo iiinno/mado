@@ -6,11 +6,8 @@ test:
 	go vet . && go test .
 deploy: test build
 	systemctl --user restart mado
-install: test build
-	mkdir -p data
-	systemctl --user link $(CURDIR)/mado.service
-	systemctl --user enable --now mado
-	tailscale serve --bg --https=8600 http://127.0.0.1:4600
+install: build
+	@bin/mado setup
 
 export JAVA_HOME ?= $(HOME)/.local/opt/jdk-21
 export ANDROID_HOME ?= $(HOME)/.local/opt/android-sdk
@@ -32,7 +29,8 @@ data/android.jks:
 	sh android/key.sh
 
 apk: build $(AAR) data/android.jks
-	cd android && ./gradlew -q assembleRelease -Porigin=$(patsubst %/f/tmp,%,$(shell bin/mado link /tmp)) -Pbuild=$(shell git rev-list --count HEAD)
+	cd android && ./gradlew -q assembleRelease -Porigin=$(patsubst %/~,%,$(shell bin/mado link ~)) -Pbuild=$(shell git rev-list --count HEAD)
 	mkdir -p dist
 	cp android/app/build/outputs/apk/release/app-release.apk dist/mado.apk
+	git rev-list --count HEAD > dist/version
 	ls -l dist/mado.apk

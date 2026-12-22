@@ -53,7 +53,7 @@ func setup(t *testing.T) (home string, srv *Server, h http.Handler) {
 		}
 	}
 	f := &Fence{home: home, roots: []string{home}, hidden: []string{home + "/.t3/scratch"}, blocks: []string{home + "/data"}}
-	srv = &Server{fence: f, index: newIndex(f, []string{home, home + "/.t3/scratch"}, []string{"node_modules"}), key: make([]byte, 32), data: home + "/data", thumbs: make(chan struct{}, 1)}
+	srv = &Server{fence: f, names: Names{home, home + "/p"}, index: newIndex(f, []string{home, home + "/.t3/scratch"}, []string{"node_modules"}), key: make([]byte, 32), data: home + "/data", thumbs: make(chan struct{}, 1)}
 	web, _ := fs.Sub(embedded, "web")
 	if err := srv.prepareWeb(web); err != nil {
 		t.Fatal(err)
@@ -70,6 +70,55 @@ func get(h http.Handler, target string, header ...string) *httptest.ResponseReco
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
+}
+
+func TestNames(t *testing.T) {
+	n := Names{"/home/u", "/home/u/開発"}
+	for _, c := range []struct {
+		path string
+		line int
+		url  string
+	}{
+		{"/home/u/開発/mado/web/app.js", 300, "/mado/web/app.js:300"},
+		{"/home/u/開発/mado", 0, "/mado"},
+		{"/home/u/開発", 0, "/~/%E9%96%8B%E7%99%BA"},
+		{"/home/u", 0, "/~"},
+		{"/home/u/メモ 1.md", 0, "/~/%E3%83%A1%E3%83%A2%201.md"},
+		{"/home/u/開発/api/x.go", 2, "/~/%E9%96%8B%E7%99%BA/api/x.go:2"}, // サーバーが使う名前と重なる
+		{"/home/user2/a", 0, "/f/home/user2/a"},
+		{"/tmp/log:12", 0, "/f/tmp/log%3A12"},
+		{"/tmp/log:12", 7, "/f/tmp/log%3A12:7"},
+	} {
+		if got := n.URL(c.path, c.line); got != c.url {
+			t.Errorf("URL(%q) = %q, 期待 %q", c.path, got, c.url)
+		}
+		if p, l := n.Path(c.url); p != c.path || l != c.line {
+			t.Errorf("Path(%q) = %q, %d", c.url, p, l)
+		}
+	}
+	if p, _ := n.Path("/api/home"); p != "" {
+		t.Errorf("サーバーの口をファイルとして読んだ: %q", p)
+	}
+	if p, _ := (Names{home: "/home/u"}).Path("/mado"); p != "" {
+		t.Errorf("projects がないのに解決した: %q", p)
+	}
+}
+
+func TestPasted(t *testing.T) {
+	home, srv, _ := setup(t)
+	for q, line := range map[string]int{
+		home + "/p/app.js:1": 1, "~/p/app.js": 0, "app.js:1": 1, "https://pc:1/app.js:1": 1, "https://pc:1/~/p/app.js": 0,
+		"https://pc:1/f" + home + "/p/app.js#L1": 1, "file://" + home + "/p/app.js": 0,
+	} {
+		if n, l := srv.pastedPath(q); n == nil || n.path != home+"/p/app.js" || l != line {
+			t.Errorf("%q → %+v, %d", q, n, l)
+		}
+	}
+	for _, q := range []string{"", "https://pc:1/.env", "https://pc:1/~/.ssh/id_ed25519", "../.ssh/id_ed25519"} {
+		if n, _ := srv.pastedPath(q); n != nil && n.path != home+"/p" {
+			t.Errorf("%q が開いた: %s", q, n.path)
+		}
+	}
 }
 
 func TestFence(t *testing.T) {
@@ -109,7 +158,7 @@ func TestMarkdownIsSafe(t *testing.T) {
 			t.Errorf("%q が残った: %s", bad, body)
 		}
 	}
-	for _, good := range []string{"/f" + home + "/p/sub/b.go#L12", "/raw" + home + "/p/i.png"} {
+	for _, good := range []string{"/sub/b.go:12", "/raw" + home + "/p/i.png"} {
 		if !strings.Contains(body, good) {
 			t.Errorf("%q がない: %s", good, body)
 		}
@@ -126,8 +175,8 @@ func TestMarkdownPaths(t *testing.T) {
 	if err := json.Unmarshal(get(h, "/api/doc?p="+url.QueryEscape(home+"/p/paths.md")).Body.Bytes(), &d); err != nil {
 		t.Fatal(err)
 	}
-	link := `<a href="/f` + home + `/p/sub/b.go`
-	for _, good := range []string{link + `#L12"`, link + `"`, "<dt>tags</dt><dd>a</dd><dd>b</dd>", `<div class="tbl"><div class="sc"><table>`, `<div class="code" data-lang="go">`} {
+	link := `<a href="/sub/b.go`
+	for _, good := range []string{link + `:12"`, link + `"`, "<dt>tags</dt><dd>a</dd><dd>b</dd>", `<div class="tbl"><div class="sc"><table>`, `<div class="code" data-lang="go">`} {
 		if !strings.Contains(d.HTML, good) {
 			t.Errorf("%q がない: %s", good, d.HTML)
 		}

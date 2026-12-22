@@ -295,16 +295,9 @@ func localTarget(ref, dir string) (path, frag string, ok bool) {
 	return filepath.Clean(path), frag, true
 }
 
-func appURL(prefix, path, frag string) string {
-	s := prefix + (&url.URL{Path: path}).EscapedPath()
-	if frag != "" {
-		s += "#" + url.PathEscape(frag)
-	}
-	return s
-}
-
 // links は文書の中の名前やパスを、実在するファイルに結び付ける。
 type links struct {
+	names Names
 	dir   string                                 // 文書のあるフォルダ
 	note  func(target string) string             // [[名前]] の行き先
 	exist func(path string) (Kind, bool)         // 開いてよいファイルかと、その種類
@@ -417,7 +410,7 @@ func (l *links) relink(src string) string {
 					}
 					a.Val = "#u-" + frag
 				} else if p, frag, ok := localTarget(a.Val, dir); ok {
-					a.Val = appURL("/f", p, frag)
+					a.Val = l.names.link(p, frag)
 					extra = append(extra, xhtml.Attribute{Key: "data-p", Val: p})
 					if k, ok := l.exist(p); ok {
 						extra = append(extra, xhtml.Attribute{Key: "data-k", Val: string(k)})
@@ -427,7 +420,7 @@ func (l *links) relink(src string) string {
 				}
 			case "src":
 				if p, _, ok := localTarget(a.Val, dir); ok {
-					a.Val = appURL("/raw", p, "")
+					a.Val = "/raw" + (&url.URL{Path: p}).EscapedPath()
 					if _, ok := l.exist(p); ok && inLink == 0 && t.Data == "img" {
 						before, after = l.anchor(p, "", ` class="pic"`), "</a>"
 					}
@@ -447,7 +440,7 @@ func (l *links) relink(src string) string {
 
 func (l *links) anchor(path, frag, attrs string) string {
 	k, _ := l.exist(path)
-	return `<a` + attrs + ` href="` + stdhtml.EscapeString(appURL("/f", path, frag)) + `" data-p="` + stdhtml.EscapeString(path) + `" data-k="` + string(k) + `">`
+	return `<a` + attrs + ` href="` + stdhtml.EscapeString(l.names.link(path, frag)) + `" data-p="` + stdhtml.EscapeString(path) + `" data-k="` + string(k) + `">`
 }
 
 func splitFrontmatter(src []byte) (front, body []byte) {

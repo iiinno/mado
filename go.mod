@@ -18,4 +18,5 @@ require (
 	github.com/dlclark/regexp2/v2 v2.2.1 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	golang.org/x/sys v0.51.0 // indirect
+	rsc.io/qr v0.2.0 // indirect
 )

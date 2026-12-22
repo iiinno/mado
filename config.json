@@ -3,6 +3,7 @@
   "port": 8600,
   "roots": ["~", "/tmp"],
   "hidden": ["~/.t3/scratch", "~/.t3/worktrees", "~/.t3/userdata/attachments", "~/.claude/skills", "~/.claude/plans", "~/.claude/CLAUDE.md", "~/.agents"],
+  "projects": "~/プロジェクト",
   "index": ["~", "~/.t3/scratch", "~/.t3/worktrees", "~/.t3/userdata/attachments"],
   "skip": ["node_modules", "target", "__pycache__", "site-packages", "~/go"],
   "places": [

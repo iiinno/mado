@@ -187,7 +187,7 @@ func (s *Server) buildDoc(n *Node, source bool) (*Doc, error) {
 	switch {
 	case d.Kind == KMd && !source:
 		snap := s.index.Current()
-		d.HTML, d.TOC, err = renderMarkdown([]byte(src), links{dir: filepath.Dir(n.path),
+		d.HTML, d.TOC, err = renderMarkdown([]byte(src), links{names: s.names, dir: filepath.Dir(n.path),
 			note: func(t string) string { return snap.FindNote(t, n.path) },
 			exist: func(p string) (Kind, bool) {
 				if t, err := s.fence.Resolve(p); err != nil {

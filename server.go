@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -25,6 +26,8 @@ var embedded embed.FS
 
 type Server struct {
 	fence  *Fence
+	names  Names
+	app    string // Androidアプリのファイル。作っていなければ存在しない
 	index  *Index
 	places []Place
 	key    []byte
@@ -83,9 +86,10 @@ func (s *Server) prepareWeb(web fs.FS) error {
 	}); err != nil {
 		return err
 	}
+	h.Write([]byte(s.names.home + "\n" + s.names.projects)) // 端末に残した画面の枠も、設定に合わせて入れ替える
 	s.web, s.build, s.vendor = web, fmt.Sprintf("%x", h.Sum64()), fmt.Sprintf("%x", vendor.Sum64())
 	page, err := fs.ReadFile(web, "index.html")
-	s.shell = []byte(strings.NewReplacer("__BUILD__", s.build, "__VENDOR__", s.vendor, "__HOME__", html.EscapeString(s.fence.home)).Replace(string(page)))
+	s.shell = []byte(strings.NewReplacer("__BUILD__", s.build, "__VENDOR__", s.vendor, "__HOME__", html.EscapeString(s.names.home), "__PROJECTS__", html.EscapeString(s.names.projects), "__TAKEN__", strings.Join(taken, " ")).Replace(string(page)))
 	return err
 }
 
@@ -97,9 +101,9 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Security-Policy", appCSP)
 		w.Write(s.shell)
 	}
-	mux.HandleFunc("/{$}", page)
-	mux.HandleFunc("/f/", page)
-	mux.HandleFunc("/share", page)
+	mux.HandleFunc("/", page) // どのパスを指すかは画面側が読み取る
+	mux.HandleFunc("/api/", http.NotFound)
+	mux.HandleFunc("/favicon.ico", http.NotFound)
 
 	static := func(name, cache string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +116,7 @@ func (s *Server) Handler() http.Handler {
 				w.Header().Set("Content-Type", ct)
 			}
 			w.Header().Set("Cache-Control", cache)
-			w.Write([]byte(strings.NewReplacer("__BUILD__", s.build, "__VENDOR__", s.vendor).Replace(string(b))))
+			w.Write([]byte(strings.NewReplacer("__BUILD__", s.build, "__VENDOR__", s.vendor, "__SERVED__", strings.Join(served, " ")).Replace(string(b))))
 		}
 	}
 	mux.HandleFunc("/sw.js", static("sw.js", "no-cache"))
@@ -153,6 +157,7 @@ func (s *Server) Handler() http.Handler {
 	root.HandleFunc("/thumb", s.handleThumb)
 	root.HandleFunc("/view/", s.handleView)
 	root.HandleFunc("/api/watch", s.handleWatch)
+	root.HandleFunc("/mado.apk", s.handleApp)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -174,6 +179,31 @@ func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", "attachment; filename*=UTF-8''"+url.PathEscape(filepath.Base(n.path)))
 	}
 	serveFile(w, r, n, inert)
+}
+
+// appVersion は、配布しているAndroidアプリの版。make apk が隣に書く。
+func (s *Server) appVersion() int {
+	b, _ := os.ReadFile(filepath.Join(filepath.Dir(s.app), "version"))
+	n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	return n
+}
+
+func (s *Server) handleApp(w http.ResponseWriter, r *http.Request) {
+	f, err := os.Open(s.app)
+	if err != nil {
+		http.Error(w, "アプリがまだありません。PCで make apk を実行してください", http.StatusNotFound)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+	w.Header().Set("Content-Disposition", `attachment; filename="mado.apk"`)
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeContent(w, r, "mado.apk", info.ModTime(), f)
 }
 
 // inert は、スクリプトとして読み込まれないように、実行できる形式をただの文字として扱う。
@@ -256,7 +286,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	for _, p := range s.places {
 		names[p.Path] = p.Name
 	}
-	sendJSON(w, map[string]any{"places": places, "names": names, "recent": snap.Recent(want, 80, 4)})
+	sendJSON(w, map[string]any{"places": places, "names": names, "recent": snap.Recent(want, 80, 4), "app": s.appVersion()})
 }
 
 var pastedLine = regexp.MustCompile(`(?::(\d+)(?::\d+)?|#L(\d+).*)$`)
@@ -264,14 +294,21 @@ var pastedLine = regexp.MustCompile(`(?::(\d+)(?::\d+)?|#L(\d+).*)$`)
 // pastedPath は、チャットからコピーした「/home/…/a.go:42」「file:///…」「~/…」を実在するファイルに直す。
 func (s *Server) pastedPath(q string) (*Node, int) {
 	q = strings.Trim(strings.TrimSpace(q), "`\"'<>()「」 ")
-	if u, err := url.Parse(q); err == nil && (u.Scheme == "file" || strings.HasPrefix(u.Scheme, "http") && strings.HasPrefix(u.Path, "/f/")) {
-		q = strings.TrimPrefix(u.Path, "/f")
-		if u.Fragment != "" {
+	if u, err := url.Parse(q); err == nil && (u.Scheme == "file" || strings.HasPrefix(u.Scheme, "http")) {
+		line := 0
+		if q = u.Path; u.Scheme != "file" {
+			q, line = s.names.Path(u.EscapedPath())
+		}
+		if line > 0 {
+			q += ":" + strconv.Itoa(line)
+		} else if u.Fragment != "" {
 			q += "#" + u.Fragment
 		}
 	}
 	if rest, ok := strings.CutPrefix(q, "~/"); ok {
-		q = s.fence.home + "/" + rest
+		q = s.names.home + "/" + rest
+	} else if s.names.projects != "" && q != "" && !strings.HasPrefix(q, "/") {
+		q = s.names.projects + "/" + q // 「mado/web/app.js:300」のような書き方
 	}
 	if n, err := s.fence.Resolve(q); err == nil {
 		return n, 0

@@ -1,4 +1,4 @@
-import { $, $$, asset, esc, base, dirname, urlOf, rawURL, thumbURL, icon, byName, store, ago, bytes, toast, api, getDoc } from "./util.js";
+import { $, $$, asset, esc, base, dirname, urlOf, rawURL, thumbURL, icon, byName, store, ago, bytes, toast, api, getDoc, native } from "./util.js";
 import { flip, spring, reduced } from "./motion.js";
 import { badge } from "./shapes.js";
 
@@ -40,6 +40,17 @@ let group = "";
 const GROUPS = [["", "すべて"], ["doc", "文書"], ["web", "HTML"], ["media", "画像・動画"], ["code", "コード"]];
 const keyed = (s) => () => $$(".list > .b", s.el).map((el) => [el.dataset.key || el.dataset.p, el]);
 
+// 導入と更新の案内。いま役に立つものを1つだけ、トップの先頭に出す
+let phone = null; // アプリの版と、リンクをアプリで開く設定が済んでいるか
+export const setPhone = (v, links) => (v === undefined ? phone : (phone = { v, links }));
+function tip(d) {
+  const card = (id, ic, head, text, go) => (store.get("shut", []).includes(id) ? "" : `<div class="tip b" data-tip="${id}">${icon(ic)}<span><b>${head}</b><small>${text}</small></span><div>${go}<button data-shut>あとで</button></div></div>`);
+  if (!native) return d.app && /Android/.test(navigator.userAgent) ? card("app", "save", "アプリを入れる", "Tailscaleがオフのときも、そのまま開けるようになります。", `<a class="btn" href="/mado.apk" download>入れる</a>`) : "";
+  if (!phone) return "";
+  if (d.app > phone.v) return card("v" + d.app, "save", "新しいバージョンがあります", "設定と読みかけの場所は残ります。", `<a class="btn" href="/mado.apk" download>更新する</a>`);
+  return phone.links ? "" : card("links", "link", "リンクをこのアプリで開く", "次の画面で「リンクを追加」を押し、PCの名前にチェックを入れます。", `<button class="btn" data-act="links">設定を開く</button>`);
+}
+
 export const home = {
   sketch(s) { const d = store.get("home"); if (d && !group) this.draw(s, d); },
   draw(s, d) {
@@ -52,7 +63,7 @@ export const home = {
     const list = first ? rest.map((e) => row(e, { where: true }) + more(e)).join("") :
       `<div class="empty b" data-key="empty"><h1>該当するファイルはありません</h1><p>この60日間に変わったファイルを表示します。</p></div>`;
     const top = lines("places", [...d.places.map((e) => place(e.p, "dir")), ...pins], innerWidth >= 700 ? 6 : 3);
-    const text = JSON.stringify([d.recent.map((e) => [e.p, e.t, e.more]), top]);
+    const note = tip(d), text = JSON.stringify([d.recent.map((e) => [e.p, e.t, e.more]), top, note]);
     if (text === s.shown) { // 中身は同じ。「3分前」などの文字だけを進める
       const em = $(".big em", s.el); if (em) em.textContent = ago(first.t);
       for (const e of rest) { const m = $(`.row[data-p="${CSS.escape(e.p)}"] small`, s.el); if (m) m.textContent = `${ago(e.t)} · ${short(dirname(e.p))}`; }
@@ -60,13 +71,13 @@ export const home = {
     }
     const known = s.shown; s.shown = text;
     if (!known) {
-      s.body.innerHTML = `<header class="hero b"><h1>最近の変更</h1></header>
+      s.body.innerHTML = `<header class="hero b"><h1>最近の変更</h1></header><div class="tips">${note}</div>
         <div class="seg b" role="group" aria-label="種類">${GROUPS.map(([k, n]) => `<button data-g="${k}" aria-pressed="${k === group}">${n}</button>`).join("")}</div>
         <div class="lead">${big}</div><div class="gap b"></div><div class="tops">${top}</div><div class="gap b"></div>
         <div class="list">${list}</div>${FILL}`;
       return;
     }
-    $(".tops", s.el).innerHTML = top;
+    $(".tops", s.el).innerHTML = top; const tips = $(".tips", s.el); if (tips.innerHTML !== note) tips.innerHTML = note;
     const lead = $(".lead", s.el), was = lead.firstChild?.dataset.p;
     lead.innerHTML = big;
     if (first && first.p !== was && !reduced()) lead.firstChild.animate([{ scale: 0.94, opacity: 0 }, { scale: 1, opacity: 1 }], spring(380, 0.8));

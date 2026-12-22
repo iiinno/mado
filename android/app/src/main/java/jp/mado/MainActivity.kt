@@ -7,6 +7,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.verify.domain.DomainVerificationManager
+import android.content.pm.verify.domain.DomainVerificationUserState
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
@@ -83,7 +85,7 @@ class MainActivity : Activity() {
         })
     }
 
-    override fun onStart() { super.onStart(); web.onResume(); link.start() }
+    override fun onStart() { super.onStart(); web.onResume(); link.start(); pushApp() }
     override fun onStop() { super.onStop(); web.onPause(); link.stop() }
     override fun onDestroy() { super.onDestroy(); popup?.destroy(); web.destroy() }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); web.saveState(out) }
@@ -137,12 +139,19 @@ class MainActivity : Activity() {
                 AlertDialog.Builder(this@MainActivity).setMessage("このアプリをtailnetから外します。次に使うときは、もう一度ログインが要ります。")
                     .setPositiveButton("ログアウト") { _, _ -> link.signOut() }.setNegativeButton("やめる", null).show()
             })
-            if (Build.VERSION.SDK_INT >= 31) add("madoのリンクをこのアプリで開く設定" to {
-                startActivity(Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:$packageName")))
-            })
+            if (Build.VERSION.SDK_INT >= 31) add("madoのリンクをこのアプリで開く設定" to ::linkSettings)
         }
         AlertDialog.Builder(this).setTitle(if (own) "アプリの中のTailscaleで接続中" else "スマホのTailscaleで接続中")
             .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }.show()
+    }
+
+    private fun linkSettings() { if (Build.VERSION.SDK_INT >= 31) startActivity(Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:$packageName"))) }
+
+    // 画面が、更新とリンクの設定を案内するかを決めるための情報
+    private fun pushApp() {
+        val linked = Build.VERSION.SDK_INT < 31 || getSystemService(DomainVerificationManager::class.java).getDomainVerificationUserState(packageName)
+            ?.let { it.isLinkHandlingAllowed && it.hostToStateMap.values.none { state -> state == DomainVerificationUserState.DOMAIN_STATE_NONE } } ?: true
+        js("window.mado&&mado.app(${BuildConfig.VERSION_CODE},$linked)")
     }
 
     // ---- 画面の部品 ----
@@ -176,13 +185,14 @@ class MainActivity : Activity() {
                 if (!isMain) return@addWebMessageListener
                 val m = JSONObject(message.data.orEmpty()); val data = m.optString("data")
                 when (m.optString("type")) {
-                    "ready" -> { root.rootWindowInsets?.let(::fit); pushTones() } // 画面の準備ができた。ここで渡せば取りこぼさない
+                    "ready" -> { root.rootWindowInsets?.let(::fit); pushTones(); pushApp() } // 画面の準備ができた。ここで渡せば取りこぼさない
                     "back" -> takeBack(data == "true")
                     "haptic" -> performHapticFeedback(if (data == "firm") HapticFeedbackConstants.LONG_PRESS else if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK)
                     "copy" -> clipboard().setPrimaryClip(ClipData.newPlainText("mado", data))
                     "clipboard" -> reply.postMessage(JSONObject().put("type", "clipboard").put("data", clipboard().primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()).toString())
                     "share" -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, data), null))
                     "settings" -> settings()
+                    "links" -> linkSettings()
                 }
             }
     }
@@ -324,12 +334,14 @@ class MainActivity : Activity() {
     private fun save(url: String) {
         if (!url.startsWith("$ORIGIN/")) return outside(Uri.parse(url))
         val name = Uri.parse(url).lastPathSegment ?: "file"
-        say("保存しています: $name")
+        val update = url == "$ORIGIN/mado.apk"
+        say(if (update) "新しいバージョンをダウンロードしています" else "保存しています: $name")
         thread {
             val ok = runCatching {
                 val con = URL(url).openConnection(link.proxy) as HttpURLConnection
                 check(con.responseCode == 200) { con.responseCode }
                 val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+                if (update) contentResolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, "${MediaStore.Downloads.DISPLAY_NAME}=?", arrayOf(name)) // 前回の更新で使ったもの
                 val row = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, type)
                     put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS); put(MediaStore.Downloads.IS_PENDING, 1)
@@ -338,8 +350,13 @@ class MainActivity : Activity() {
                     con.inputStream.use { from -> contentResolver.openOutputStream(row)!!.use { from.copyTo(it, 1 shl 16) } }
                     contentResolver.update(row, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
                 } catch (e: Exception) { contentResolver.delete(row, null, null); throw e }
+                row to type
             }
-            runOnUiThread { say(if (ok.isSuccess) "ダウンロードに保存しました: $name" else "保存できませんでした。もう一度試してください") }
+            runOnUiThread {
+                val (row, type) = ok.getOrNull() ?: return@runOnUiThread say("保存できませんでした。もう一度試してください")
+                if (update) startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(row, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                else say("ダウンロードに保存しました: $name")
+            }
         }
     }
 

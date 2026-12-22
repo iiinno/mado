@@ -4,14 +4,15 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -22,14 +23,15 @@ type Place struct {
 }
 
 type Config struct {
-	Listen  string   `json:"listen"`  // PC内だけで待ち受けるアドレス
-	Port    int      `json:"port"`    // tailscale serve で見せるポート
-	Roots   []string `json:"roots"`   // 開いてよい範囲
-	Hidden  []string `json:"hidden"`  // ホーム直下の隠しフォルダのうち、見せるもの
-	Index   []string `json:"index"`   // 検索と「最近」の対象
-	Skip    []string `json:"skip"`    // 検索と「最近」から外すフォルダ名か絶対パス
-	Places  []Place  `json:"places"`  // ホーム画面に並べる場所
-	Devices []string `json:"devices"` // 許可する端末名。空なら自分のスマホとこのPC
+	Listen   string   `json:"listen"`   // PC内だけで待ち受けるアドレス
+	Port     int      `json:"port"`     // tailscale serve で見せるポート
+	Roots    []string `json:"roots"`    // 開いてよい範囲
+	Hidden   []string `json:"hidden"`   // ホーム直下の隠しフォルダのうち、見せるもの
+	Index    []string `json:"index"`    // 検索と「最近」の対象
+	Skip     []string `json:"skip"`     // 検索と「最近」から外すフォルダ名か絶対パス
+	Places   []Place  `json:"places"`   // ホーム画面に並べる場所
+	Projects string   `json:"projects"` // URLの先頭に名前を出すフォルダの親
+	Devices  []string `json:"devices"`  // 許可する端末名。空なら自分のスマホとこのPC
 }
 
 func expand(home string, list []string) []string {
@@ -61,6 +63,7 @@ func loadConfig(dir string) (*Config, string, error) {
 		return nil, "", fmt.Errorf("config.json: %w", err)
 	}
 	c.Roots, c.Hidden, c.Index, c.Skip = expand(home, c.Roots), expand(home, c.Hidden), expand(home, c.Index), expand(home, c.Skip)
+	c.Projects = expandOne(home, c.Projects)
 	for i := range c.Places {
 		c.Places[i].Path = expandOne(home, c.Places[i].Path)
 	}
@@ -73,6 +76,10 @@ func publicHost(ctx context.Context, port int) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%s:%d", strings.TrimSuffix(st.Self.DNSName, "."), port), nil
+}
+
+func newFence(dir string, c *Config, home string) *Fence {
+	return &Fence{home: home, roots: c.Roots, hidden: c.Hidden, blocks: []string{filepath.Join(dir, "data")}}
 }
 
 func serve(dir string, c *Config, home string) error {
@@ -93,8 +100,8 @@ func serve(dir string, c *Config, home string) error {
 		log.Printf("Tailscale の応答を待っています: %v", err)
 		time.Sleep(3 * time.Second)
 	}
-	fence := &Fence{home: home, roots: c.Roots, hidden: c.Hidden, blocks: []string{data}}
-	s := &Server{fence: fence, index: newIndex(fence, c.Index, c.Skip), places: c.Places, key: key, data: data, thumbs: make(chan struct{}, 4)}
+	fence := newFence(dir, c, home)
+	s := &Server{fence: fence, names: Names{home, c.Projects}, app: filepath.Join(dir, "dist", "mado.apk"), index: newIndex(fence, c.Index, c.Skip), places: c.Places, key: key, data: data, thumbs: make(chan struct{}, 4)}
 	web, err := fs.Sub(embedded, "web")
 	if err != nil {
 		return err
@@ -116,12 +123,60 @@ func serve(dir string, c *Config, home string) error {
 	return srv.ListenAndServe()
 }
 
+// link は、開けないファイルのURLを出さない。AIが貼ったリンクを押してから断られるのを防ぐ。
+func link(dir string, c *Config, home string, args []string) error {
+	fs := flag.NewFlagSet("link", flag.ExitOnError)
+	md := fs.Bool("m", false, "[ファイル名](URL) の形で表示する")
+	_ = fs.Parse(args)
+	host, err := publicHost(context.Background(), c.Port)
+	if err != nil {
+		return err
+	}
+	fence, names, bad := newFence(dir, c, home), Names{home, c.Projects}, 0
+	for _, p := range fs.Args() {
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return err
+		}
+		line := 0
+		n, err := fence.Resolve(abs)
+		if m := lineTail.FindStringSubmatch(abs); err != nil && m != nil {
+			line, _ = strconv.Atoi(m[1])
+			n, err = fence.Resolve(strings.TrimSuffix(abs, m[0]))
+		}
+		if errors.Is(err, os.ErrNotExist) {
+			err = errors.New("見つかりません")
+		}
+		if err != nil {
+			log.Printf("%s: %v", p, err)
+			bad++
+			continue
+		}
+		u := "https://" + host + names.URL(n.path, line)
+		if *md {
+			label := filepath.Base(n.path)
+			if line > 0 {
+				label += ":" + strconv.Itoa(line)
+			}
+			u = "[" + strings.NewReplacer("[", `\[`, "]", `\]`).Replace(label) + "](" + strings.NewReplacer("(", "%28", ")", "%29").Replace(u) + ")"
+		}
+		fmt.Println(u)
+	}
+	if bad > 0 {
+		return fmt.Errorf("%d件は開けません", bad)
+	}
+	return nil
+}
+
 func main() {
 	log.SetFlags(0)
 	dir := flag.String("dir", "", "config.json と data を置くフォルダ(既定は bin の1つ上)")
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "使い方:\n  mado serve         サーバーを動かす\n  mado link <パス>   スマホで開けるURLを表示する")
-		flag.PrintDefaults()
+		fmt.Fprintln(os.Stderr, `使い方:
+  mado link <パス>…      スマホで開けるURLを表示する。main.go:42 のように行も指せる
+  mado link -m <パス>…   [ファイル名](URL) の形で表示する。チャットに貼るとき用
+  mado setup             このPCで使えるようにして、スマホで読み取るQRコードを出す
+  mado serve             サーバーを動かす`)
 	}
 	flag.Parse()
 	if *dir == "" {
@@ -142,16 +197,12 @@ func main() {
 	case "serve":
 		log.Fatal(serve(*dir, c, home))
 	case "link":
-		host, err := publicHost(context.Background(), c.Port)
-		if err != nil {
+		if err := link(*dir, c, home, flag.Args()[1:]); err != nil {
 			log.Fatal(err)
 		}
-		for _, p := range flag.Args()[1:] {
-			abs, err := filepath.Abs(p)
-			if err != nil {
-				log.Fatal(err)
-			}
-			fmt.Println("https://" + host + "/f" + (&url.URL{Path: abs}).EscapedPath())
+	case "setup":
+		if err := setUp(*dir, c); err != nil {
+			log.Fatal("\n✗ " + err.Error())
 		}
 	default:
 		flag.Usage()

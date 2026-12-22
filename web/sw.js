@@ -8,12 +8,13 @@ addEventListener("activate", (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== CACHE && k !== VENDOR) await caches.delete(k);
   await clients.claim();
 })()));
+const SERVED = new Set("__SERVED__".split(" ")); // サーバーが自分で答えるパス。ほかはすべて画面が開く
 // 残したものが壊れていて読めないときは、PCから読み直す
 const kept = (req, name) => caches.open(name).then((c) => c.match(req)).catch(() => null);
 addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin) return;
-  if (e.request.mode === "navigate" && (u.pathname === "/" || u.pathname === "/share" || u.pathname.startsWith("/f/"))) {
+  if (e.request.mode === "navigate" && !SERVED.has(u.pathname.split("/")[1])) {
     e.respondWith(kept("/", CACHE).then((r) => r || fetch(e.request)));
   } else if (u.pathname.startsWith(`/a/${BUILD}/`) || u.pathname.startsWith("/v/__VENDOR__/")) {
     const name = u.pathname[1] === "v" ? VENDOR : CACHE;

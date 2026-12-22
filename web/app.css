@@ -130,6 +130,12 @@ a:active > .ic .sh, a:active > * > .ic .sh { rotate: 60deg; }
 .more { min-height: 48px; padding: var(--s-4) calc(var(--edge) + 68px); font-size: var(--t-14); font-weight: 600; color: var(--action); }
 
 /* ホームの主役。いちばん新しい変更を大きく置く */
+/* 導入と更新の案内 */
+.tip { position: relative; isolation: isolate; display: grid; grid-template-columns: auto 1fr; gap: var(--s-4) var(--s-16); padding: var(--s-24) calc(var(--edge) + 20px) 20px; margin-bottom: var(--s-12); color: var(--on-tc); }
+.tip::before { content: ""; position: absolute; z-index: -1; inset: 0 var(--edge); border-radius: var(--r-28); background: var(--tc); }
+.tip b { display: block; font-size: var(--t-20); line-height: 1.4; } .tip small { display: block; margin-top: var(--s-4); font-size: var(--t-14); line-height: 1.6; }
+.tip > div { grid-column: 1 / -1; display: flex; gap: var(--s-8); margin-top: var(--s-12); } .tip > div > * { flex: 1; min-height: 48px; border-radius: 24px; font-weight: 600; } .tip .btn { padding: 0 var(--s-16); background: var(--on-tc); color: var(--tc); }
+
 .big { min-height: 176px; padding: var(--s-24) calc(var(--edge) + var(--s-24)); overflow: hidden; }
 .big::before { border-radius: var(--r-28); background: var(--pc); inset: 0 var(--edge); } .big:active::before { border-radius: 48px; }
 .big > span { display: flex; flex-direction: column; align-self: stretch; min-width: 0; flex: 1; color: var(--on-pc); }

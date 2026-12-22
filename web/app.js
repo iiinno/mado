@@ -1,7 +1,7 @@
-import { $, $$, asset, esc, base, dirname, urlOf, rawURL, icon, store, toast, api, getDoc, native } from "./util.js";
+import { $, $$, asset, esc, base, dirname, urlOf, pathOf, rawURL, icon, store, toast, api, getDoc, native } from "./util.js";
 import { Track, spring, reduced, tick, FAST, BASE } from "./motion.js";
 import { badge, busy } from "./shapes.js";
-import { HOME, pref, setPref, applyPref, placeName, short, row, crumbs, hero, home, views, flash, colorOf } from "./views.js";
+import { HOME, pref, setPref, applyPref, placeName, short, row, crumbs, hero, home, setPhone, views, flash, colorOf } from "./views.js";
 import { act, openSheet, closeSheet, sheetOpen } from "./sheet.js";
 
 const deck = $("#deck"), shade = $("#shade"), bar = $("#bar"), search = $("#search"), find = $("#find"), results = $("#results");
@@ -18,11 +18,9 @@ const savePlaces = () => { const s = top(); if (!s) return; places[at] = s.el.sc
 
 function routeOf(url, source = false) {
   const u = new URL(url, location.origin);
-  if (!u.pathname.startsWith("/f/")) return { path: "", line: 0, anchor: "", source: false };
-  const m = u.hash.match(/^#L(\d+)/);
-  let path = decodeURIComponent(u.pathname.slice(2));
-  if (path.length > 1) path = path.replace(/\/+$/, "");
-  return { path, line: m ? +m[1] : 0, anchor: !m && u.hash.length > 1 ? decodeURIComponent(u.hash.slice(1)) : "", source };
+  const { path, line } = pathOf(u.pathname), m = u.hash.match(/^#L(\d+)/);
+  if (!path) return { path, line: 0, anchor: "", source: false };
+  return { path, line: m ? +m[1] : line, anchor: !m && u.hash.length > 1 ? decodeURIComponent(u.hash.slice(1)) : "", source };
 }
 
 class Screen {
@@ -503,7 +501,7 @@ function openMenu(entry) {
 let target = { p: "", k: "" };
 const redraw = () => { const s = top(); views.dir(s, s.doc); };
 const actions = {
-  search: () => openSearch(), paste: openPasted, find: openFind, settings: () => native.send("settings"),
+  search: () => openSearch(), paste: openPasted, find: openFind, settings: () => native.send("settings"), links: () => native.send("links"),
   sort: () => { setPref("sort", pref.sort === "new" ? "name" : "new"); redraw(); },
   grid: () => { setPref("grid", { ...pref.grid, [top().key]: !top().grid }); redraw(); },
   dots: () => { setPref("dots", !pref.dots); redraw(); },
@@ -592,6 +590,8 @@ document.addEventListener("click", (e) => {
     const c = li.cloneNode(true); for (const x of $$(".footnote-backref", c)) x.remove(); openSheet("脚注 " + el.textContent, `<div class="md foot">${c.innerHTML}</div>`);
   } else if (el.matches('a[href^="#"]')) {
     e.preventDefault(); document.getElementById(decodeURIComponent(el.getAttribute("href").slice(1)))?.scrollIntoView({ behavior: "smooth" });
+  } else if (el.target === "_blank" && el.origin === location.origin && pathOf(el.pathname).path && !e.ctrlKey && !e.metaKey) { // 文書に貼られたmadoのリンク
+    e.preventDefault(); open(el.pathname + el.hash);
   } else if (el.dataset.g != null) { tick(); home.pick(top(), el.dataset.g); }
   else if (el.dataset.act) { const a = el.dataset.act; const shut = a.startsWith("zoom") || closeSheet(); ["search", "find", "paste"].includes(a) ? shut.then(actions[a]) : actions[a](); }
   else if (el.dataset.toc) { closeSheet(); const h = document.getElementById(el.dataset.toc); h?.scrollIntoView({ behavior: "smooth" }); if (h) flash(h); }
@@ -600,6 +600,7 @@ document.addEventListener("click", (e) => {
   else if ("all" in el.dataset) unfold(el.closest(".code"));
   else if ("cards" in el.dataset) { setPref("cards", !pref.cards); tick(); const y = el.getBoundingClientRect().top; for (const x of $$(".tbl.wide", top().el)) { x.classList.toggle("cards", pref.cards); $("[data-cards]", x).setAttribute("aria-pressed", pref.cards); } top().el.scrollTop += el.getBoundingClientRect().top - y; }
   else if ("grow" in el.dataset) { const src = $(".sc > svg", el.closest(".chart")); import(asset("zoom.js")).then((m) => m.show(src)); }
+  else if ("shut" in el.dataset) { const t = el.closest("[data-tip]"); store.set("shut", [...store.get("shut", []), t.dataset.tip]); tick(); t.remove(); }
   else if ("paste" in el.dataset) openPasted();
   else if ("close" in el.dataset) el.closest("#find") ? closeFind() : el.closest("#zoom") ? $("#zoom").close() : closeSearch();
   else if (el.closest(".act")) closeSheet();
@@ -666,6 +667,7 @@ window.mado = {
   // つながり直したとき。失敗していた画面を読み直し、見張りを始め直す
   online() { const s = top(); if (s.failed) s.load(places[at]); else if (!s.key) home.load(s).catch(() => {}); else if (s.doc && s.live) s.watch(); },
   tones(t) { if (JSON.stringify(t) === JSON.stringify(tones)) return; store.set("tones", (tones = t)); paint(); },
+  app(v, links) { setPhone(v, links); const s = stack.find((s) => s && !s.key); if (s) home.sketch(s); },
   insets(t, b) { store.set("insets", [t, b]); edges(t, b); },
   canPeel: () => !zoom.open && !sheetOpen() && !search.open && find.hidden && at > 0 && !!stack[at - 1],
   peelStart() { if (!this.canPeel() || moving) return; const o = top(), u = stack[at - 1]; pair(u, o, { x: 1, done: (g) => { if (!g && o !== top()) o.kill(); } }); this.peel = moving; },
@@ -676,7 +678,7 @@ window.mado = {
 
 // ---- 起動 ----
 applyPref(); paint();
-if (native) { edges(...store.get("insets", [0, 0])); native.send("ready"); }
+if (native) { edges(...store.get("insets", [0, 0])); native.send("ready"); setTimeout(() => setPhone() || mado.app(0, true), 3000); } // 1.0.5 までのアプリは版を知らせてこない
 navigator.serviceWorker?.register("/sw.js").catch(() => {});
 {
   let shared = "";
