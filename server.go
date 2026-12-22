@@ -31,9 +31,10 @@ type Server struct {
 	data   string
 	thumbs chan struct{}
 
-	build string // 画面側ファイルの版。中身が変わればURLも変わる
-	shell []byte
-	web   fs.FS
+	build  string // 画面側ファイルの版。中身が変わればURLも変わる
+	vendor string // 外部の部品だけの版。画面を直しても変わらず、端末に残せる
+	shell  []byte
+	web    fs.FS
 }
 
 const appCSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; " +
@@ -66,7 +67,7 @@ func rawHeaders(w http.ResponseWriter) {
 }
 
 func (s *Server) prepareWeb(web fs.FS) error {
-	h := fnv.New64a()
+	h, vendor := fnv.New64a(), fnv.New64a()
 	if err := fs.WalkDir(web, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -74,13 +75,17 @@ func (s *Server) prepareWeb(web fs.FS) error {
 		b, err := fs.ReadFile(web, p)
 		h.Write([]byte(p))
 		h.Write(b)
+		if strings.HasPrefix(p, "vendor/") {
+			vendor.Write([]byte(p))
+			vendor.Write(b)
+		}
 		return err
 	}); err != nil {
 		return err
 	}
-	s.web, s.build = web, fmt.Sprintf("%x", h.Sum64())
+	s.web, s.build, s.vendor = web, fmt.Sprintf("%x", h.Sum64()), fmt.Sprintf("%x", vendor.Sum64())
 	page, err := fs.ReadFile(web, "index.html")
-	s.shell = []byte(strings.NewReplacer("__BUILD__", s.build, "__HOME__", html.EscapeString(s.fence.home)).Replace(string(page)))
+	s.shell = []byte(strings.NewReplacer("__BUILD__", s.build, "__VENDOR__", s.vendor, "__HOME__", html.EscapeString(s.fence.home)).Replace(string(page)))
 	return err
 }
 
@@ -107,7 +112,7 @@ func (s *Server) Handler() http.Handler {
 				w.Header().Set("Content-Type", ct)
 			}
 			w.Header().Set("Cache-Control", cache)
-			w.Write([]byte(strings.ReplaceAll(string(b), "__BUILD__", s.build)))
+			w.Write([]byte(strings.NewReplacer("__BUILD__", s.build, "__VENDOR__", s.vendor).Replace(string(b))))
 		}
 	}
 	mux.HandleFunc("/sw.js", static("sw.js", "no-cache"))
@@ -115,19 +120,22 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Type", "application/manifest+json")
 		static("manifest.webmanifest", "no-cache")(w, r)
 	})
-	assets := http.FileServerFS(s.web)
-	mux.HandleFunc("/a/{build}/", func(w http.ResponseWriter, r *http.Request) {
-		// 更新の直後は、古い画面が前の版のURLで部品を取りに来る。今の版を返し、保存はさせない。
-		cache := "public, max-age=31536000, immutable"
-		if r.PathValue("build") != s.build {
-			cache = "no-store"
-		}
-		if ct := mimeTypes[extOf(r.URL.Path)]; ct != "" {
-			w.Header().Set("Content-Type", ct)
-		}
-		w.Header().Set("Cache-Control", cache)
-		http.StripPrefix("/a/"+r.PathValue("build"), assets).ServeHTTP(w, r)
-	})
+	// 更新の直後は、古い画面が前の版のURLで部品を取りに来る。今の版を返し、保存はさせない。
+	assets := func(prefix, dir, now string) {
+		mux.HandleFunc(prefix+"{version}/{file...}", func(w http.ResponseWriter, r *http.Request) {
+			cache, name := "public, max-age=31536000, immutable", r.PathValue("file")
+			if r.PathValue("version") != now {
+				cache = "no-store"
+			}
+			if ct := mimeTypes[extOf(name)]; ct != "" {
+				w.Header().Set("Content-Type", ct)
+			}
+			w.Header().Set("Cache-Control", cache)
+			http.ServeFileFS(w, r, s.web, dir+name)
+		})
+	}
+	assets("/a/", "", s.build)
+	assets("/v/", "vendor/", s.vendor)
 
 	mux.HandleFunc("/api/home", s.handleHome)
 	mux.HandleFunc("/api/doc", s.handleDoc)

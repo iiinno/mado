@@ -1,0 +1,57 @@
+const BUILD = document.body.dataset.build;
+export const asset = (p) => (p.startsWith("vendor/") ? "/v/" + document.body.dataset.vendor + p.slice(6) : `/a/${BUILD}/${p}`);
+export const $ = (s, el = document) => el.querySelector(s);
+export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC[c]);
+export const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
+export const base = (p) => p.slice(p.lastIndexOf("/") + 1) || "/";
+export const dirname = (p) => p.slice(0, p.lastIndexOf("/")) || "/";
+export const urlOf = (p, line) => "/f" + encPath(p) + (line ? "#L" + line : "");
+export const rawURL = (p, v) => "/raw" + encPath(p) + (v ? "?v=" + v : "");
+export const thumbURL = (e) => `/thumb?p=${encodeURIComponent(e.p)}&v=${e.t.toString(36)}`;
+export const icon = (n) => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
+export const byName = new Intl.Collator("ja", { numeric: true, sensitivity: "base" });
+export const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 容量切れなら覚えないだけ */ } },
+};
+export function ago(t) {
+  const s = (Date.now() - t) / 1000, d = new Date(t), now = new Date();
+  if (s < 60) return "たった今";
+  if (s < 3600) return Math.floor(s / 60) + "分前";
+  if (s < 86400 && d.getDate() === now.getDate()) return Math.floor(s / 3600) + "時間前";
+  const y = new Date(now); y.setDate(y.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "昨日 " + d.toLocaleTimeString("ja", { hour: "2-digit", minute: "2-digit" });
+  return (d.getFullYear() === now.getFullYear() ? "" : d.getFullYear() + "年") + `${d.getMonth() + 1}月${d.getDate()}日`;
+}
+export function bytes(n) {
+  for (const u of ["B", "KB", "MB", "GB"]) { if (n < 1000 || u === "GB") return (u === "B" ? n : n.toFixed(n < 10 ? 1 : 0)) + " " + u; n /= 1024; }
+}
+let toastTimer;
+export function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.classList.add("on");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("on"), 1800);
+}
+
+export class Fail extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+export async function api(path) {
+  let res;
+  try { res = await fetch(path); } catch { throw new Fail("PCに接続できません。スマホのTailscaleがオンか、PCがスリープしていないか確かめてください。", 0); }
+  if (!res.ok) throw new Fail((await res.text()).trim(), res.status);
+  return res.json();
+}
+// 読んだものは覚えておく。鍵 → Promise を新しい順に40件まで
+const docs = new Map();
+export function getDoc(p, { source = false, fresh = false } = {}) {
+  const k = (source ? "s:" : "") + p;
+  let hit = fresh ? null : docs.get(k);
+  docs.delete(k);
+  if (!hit) {
+    hit = api(`/api/doc?p=${encodeURIComponent(p)}${source ? "&source" : ""}`);
+    hit.catch(() => docs.get(k) === hit && docs.delete(k));
+  }
+  docs.set(k, hit);
+  if (docs.size > 40) docs.delete(docs.keys().next().value);
+  return hit;
+}
