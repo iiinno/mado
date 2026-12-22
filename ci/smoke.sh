@@ -25,6 +25,8 @@ url=http://127.0.0.1:4600 mado=$dir/bin/mado$exe
 enc() { node -p 'encodeURIComponent(process.argv[1])' "$1"; }
 doc() { echo "$url/api/doc?p=$(enc "$1")"; }
 
+has() { local got; got=$(curl -s "$1"); [[ $got == *"$2"* ]] || { echo "$got" | cut -c1-600; return 1; }; }
+
 app="$home/Projects/試し がぎ"
 mkdir -p "$app/src" "$home/.codex" "$home/Projects/site"
 echo '# 見出し' > "$app/README.md"; echo 'package main' > "$app/src/main.go"; echo KEY=1 > "$app/.env"
@@ -56,7 +58,6 @@ ok "検索とリンク"
 "$mado" link http://localhost:5173/ 2>/dev/null && die "動いていないサーバーのリンク"
 # Git Bash は、引数の日本語を別の文字コードに変えるので、標準入力で渡す
 run() { printf '{"Dir":"%s","Name":"dev","Stop":%s}' "$app" "$1" | curl -s -X POST -H 'X-Mado: 1' -H 'Content-Type: application/json' --data-binary @- $url/api/run; echo; }
-has() { local got; got=$(curl -s "$1"); [[ $got == *"$2"* ]] || { echo "$got" | cut -c1-600; return 1; }; }
 run false
 state="$url/api/run?dir=$(enc "$app")&name=dev"
 for _ in $(seq 40); do has "$state" '"port":5173' >/dev/null && break; sleep 1; done
