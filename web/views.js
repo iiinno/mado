@@ -71,7 +71,7 @@ let phone = null; // アプリの版、リンクをアプリで開く設定が�
 export const setPhone = (v, links, own, more) => { if (v === undefined) return phone; setPhone.last = [v, links, own]; return (phone = { ...phone, v, links, own, ...more }); };
 setPhone.last = [];
 function tip(d) {
-  const card = (id, ic, head, text, go) => (store.get("shut", []).includes(id) ? "" : `<div class="tip b" data-tip="${id}">${icon(ic)}<span><b>${head}</b><small>${text}</small></span><div>${go}<button data-shut>${t("閉じる")}</button></div></div>`);
+  const card = (id, ic, head, text, go) => (store.get("shut", []).includes(id) ? "" : `<div class="tipcard b" data-tip="${id}">${icon(ic)}<span><b>${head}</b><small>${text}</small></span><div>${go}<button data-shut>${t("閉じる")}</button></div></div>`);
   if (!native) return d.app && /Android/.test(navigator.userAgent) ? card("app", "save", t("アプリを入れる"), t("Tailscaleがオフのときも、そのまま開けるようになります。"), `<a class="btn" href="/mado.apk" download>${t("入れる")}</a>`) : "";
   if (!phone) return "";
   if (d.app > phone.v) return card("v" + d.app, "save", t("新しいバージョンがあります"), t("設定と読みかけの場所は残ります。"), `<a class="btn" href="/mado.apk" download>${t("更新する")}</a>`);
@@ -137,7 +137,7 @@ export const home = {
   // AIから届いたものだけは、届くたびに描き直す
   ais(s, d = store.get("home", {})) {
     const box = $(".ais", s.el); if (!box) return;
-    const html = group ? "" : brief(since) || (d.agents === false && !store.get("shut", []).includes("agents") ? `<div class="tip b" data-tip="agents">${badge("show")}<span><b>${t("AIとつなぐ")}</b><small>${t("AIからの質問に答えたり、案を見比べて選んだりできます。PCで次の命令を実行します。")}</small></span><div><button class="btn" data-copytext="mado agents on">${t("命令をコピー")}</button><button data-shut>${t("閉じる")}</button></div></div>` : "");
+    const html = group ? "" : brief(since) || (d.agents === false && !store.get("shut", []).includes("agents") ? `<div class="tipcard b" data-tip="agents">${badge("show")}<span><b>${t("AIとつなぐ")}</b><small>${t("AIからの質問に答えたり、案を見比べて選んだりできます。PCで次の命令を実行します。")}</small></span><div><button class="btn" data-copytext="mado agents on">${t("命令をコピー")}</button><button data-shut>${t("閉じる")}</button></div></div>` : "");
     if (html === s.drawnAI) return;
     const had = s.drawnAI !== undefined; s.drawnAI = html;
     if (!had) return void (box.innerHTML = html);

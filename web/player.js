@@ -16,7 +16,7 @@ export function mount(s, d) {
     : `<div class="card">${name}${seek}<audio preload="metadata" src="${src}"></audio></div>`}
     <div class="ctl">${film ? seek : ""}<span class="now">0:00</span><span class="all">–:––</span>
       <div class="keys">${ib("ib", 'data-act="prev" disabled', t("前のファイル"), "before")}${ib("key", 'data-j="-10"', t("10秒戻る"), "back10")}${ib("key play", "", t("再生"), "play")}${ib("key", 'data-j="10"', t("10秒進む"), "fwd10")}${ib("ib", 'data-act="next" disabled', t("次のファイル"), "after")}</div>
-      <div class="tools"><button class="rate"><span>${t("速さ")}</span><b></b></button><button class="loop" aria-pressed="${loop}">${icon("loop")}<span>${t("繰り返す")}</span></button>${film ? ib("full", 'data-act="full"', t("全画面"), "full") : ""}</div></div></div>`;
+      <div class="acts"><button class="rate"><span>${t("速さ")}</span><b></b></button><button class="loop" aria-pressed="${loop}">${icon("loop")}<span>${t("繰り返す")}</span></button>${film ? ib("full", 'data-act="full"', t("全画面"), "full") : ""}</div></div></div>`;
   const el = $(".player", s.el), v = $("video, audio", el), bar = $("input", el), jump = $(".jump", el), play = $(".play", el), rate = $(".rate", el), again = $(".loop", el), tap = $(".tap", el), wave = drawn($("canvas", el), film);
   let hide = 0, drag = false, last = 0, side = 0, sum = 0, hold = 0, held = false, one = 0, run = 0;
   const show = (on = true) => { el.classList.toggle("on", on); clearTimeout(hide); if (on && !v.paused && !drag) hide = setTimeout(() => show(false), 2600); }; // 隠れるのは全画面のときだけ
