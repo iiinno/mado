@@ -271,21 +271,14 @@ export const views = {
   },
   async image(s, d) { const m = await import(asset("gallery.js")); if (!s.dead) m.mount(s, d); },
   async video(s, d) { if (s.drawn) return; s.drawn = true; const m = await import(asset("player.js")); if (!s.dead) sound(s, d, m.mount(s, d)); },
-  audio(s, d) { player(s, d, `<audio controls preload="metadata" src="${esc(rawURL(d.p, d.v))}"></audio>`); },
   async pdf(s, d) { const m = await import(asset("pdfview.js")); if (!s.dead) await m.mount(s, d); },
   other(s, d) {
     s.body.innerHTML = hero(d.p, facts(d)) + `<div class="empty"><h1>${t("この形式は表示できません")}</h1><p>${t("大きさは{size}です。端末に保存すれば、対応するアプリで開けます。", { size: bytes(d.s) })}</p><a class="btn" href="${esc(rawURL(d.p))}?save" download>${t("端末に保存")}</a></div>`; endCrumbs(s);
   },
 };
-views.text = views.code;
+views.text = views.code; views.audio = views.video;
 
-function player(s, d, html) {
-  if (s.drawn) return;
-  s.drawn = true;
-  s.body.innerHTML = `<div class="player">${html}<p class="meta">${esc(base(d.p))} · ${bytes(d.s)}</p></div>`;
-  sound(s, d, { media: $("audio", s.el) });
-}
-function sound(s, d, { media: m, keep = () => {} }) {
+function sound(s, d, { media: m, keep }) {
   m.addEventListener("error", async () => {
     if (s.dead) return; // 届かなかったのか、読めない形式なのかは、同じ番号で来る
     if (!(await fetch(rawURL(d.p), { method: "HEAD" }).then((r) => r.ok, () => false))) { if (!s.dead) s.fail(new Fail(AWAY, 0)); return; }

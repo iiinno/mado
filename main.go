@@ -186,11 +186,13 @@ func linkTo(p string, fence *Fence, names Names, servers *Servers) (label, u str
 	if err != nil {
 		return "", "", err
 	}
-	label = filepath.Base(n.path)
+	label, u = filepath.Base(n.path), names.URL(n.path, line)
 	if line > 0 {
 		label += ":" + strconv.Itoa(line)
+	} else if !n.info.IsDir() && isMedia(n.path) {
+		u += "/" // AIのアプリは .wav や .png で終わるURLを、リンクとして開かずに自分で再生しようとする
 	}
-	return label, names.URL(n.path, line), nil
+	return label, u, nil
 }
 
 func main() {

@@ -62,6 +62,15 @@ func kindOf(name string) Kind {
 	return KText
 }
 
+// isMedia は、文字として読むもの以外。画像、動画、音声、PDF、表と、madoの知らない拡張子を指す。
+func isMedia(name string) bool {
+	switch extKinds[extOf(name)] {
+	case KMd, KHTML, KCode, KText:
+		return false
+	}
+	return extOf(name) != "" && kindOf(name) != KCode
+}
+
 // generated は、AIや道具が大量に書き換えるだけで人が読まないファイル。「最近」から外す。
 func generated(name string) bool {
 	switch strings.ToLower(name) {

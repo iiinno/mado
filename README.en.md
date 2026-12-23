@@ -23,7 +23,7 @@ mado was built for working with AI agents running on your PC while you're away, 
 | CSV, TSV | Renders up to the first 2,000 rows as a table; supports Shift_JIS and EUC-JP |
 | PDF | Renders only the pages around your current position |
 | Images | Swipe left or right to move through images in the same folder; pinch to zoom |
-| Video, audio | Streams by playback position with no transcoding; double-tap left/right to seek 10 seconds, press and hold for 2x speed |
+| Video, audio | Streams by playback position with no transcoding. Audio up to 30 minutes and under 16 MB shows a waveform you can tap to seek. For video, double-tap left/right to seek 10 seconds, press and hold for 2x speed |
 
 Word, Excel, and ZIP files aren't rendered directly. Use **Save** in the menu to download them to your device and open them in another app.
 
@@ -177,7 +177,7 @@ Controls float near the bottom of the screen. The left arrow goes up one folder,
 
 On the Home screen, the large button becomes **Open copied path** and the menu button becomes the Settings gear.
 
-HTML pages, running servers, and videos show a full-screen button in the top right. Landscape videos rotate the screen automatically; press Back to return.
+HTML pages and running servers show a full-screen button in the top right; videos show it below the playback controls. Landscape videos rotate the screen automatically; press Back to return.
 
 From top to bottom, the Home screen shows type filters, frequently used and pinned folders, items from AI, and **New files**. **New files** lists recently created documents, HTML pages, images, and videos with previews. Code edits are grouped into one row per project. Bulk writes of 25 or more files across 3+ folders at once are treated as copies or extractions and excluded.
 

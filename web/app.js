@@ -127,7 +127,7 @@ class Screen {
   whileLive(f) { this.live ? this.live.push(f) : f(); }
   resume() {
     if (this.live) return;
-    this.live = [];
+    this.live = []; this.onResume?.();
     if (this.failed) this.later(0); // 離れている間は読み直さない。戻ってきたときに確かめる
     if (this.kind === "ai") { ai.refill(this); this.whileLive(desk.watch(() => this.loaded && ai.draw(this).then(() => this === top() && setBar(this, 0), () => {}))); return; }
     if (!this.key) home.resume(this); else if (this.doc) this.watch();
@@ -413,7 +413,8 @@ async function lineUp(s) {
     const d = await getDoc(dirname(s.key)).catch(() => null); if (!d || s.dead) return;
     s.line = listed(d).filter((e) => READ.has(e.k)).map((e) => [e.p, e.k]);
   }
-  const e = near(s, 1), foot = $(".foot", s.el), on = !!e && s.kind !== "html";
+  const e = near(s, 1), foot = $(".foot", s.el), on = !!e && !["html", "video", "audio"].includes(s.kind);
+  s.sides?.(near(s, -1), e); // 再生の画面では、札の代わりに前後のボタンを使う
   s.el.classList.toggle("led", on);
   foot.innerHTML = on ? `<a class="next" href="${esc(urlOf(e[0]))}" data-p="${esc(e[0])}" data-k="${e[1]}">${cardOf(s, 1)}</a>` : "";
   if (e) setTimeout(() => s.dead || getDoc(e[0]).catch(() => {}), 400);

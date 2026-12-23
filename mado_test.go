@@ -115,6 +115,33 @@ func TestNames(t *testing.T) {
 	}
 }
 
+// AIのアプリは、.wav や .png で終わるURLを自分で再生しようとする。リンクは / で終え、中身を読みに来たら中身を返す。
+func TestMediaLinks(t *testing.T) {
+	home, srv, h := setup(t)
+	for name, tail := range map[string]string{"声 1.wav": "/", "a.mp4": "/", "i2.png": "/", "表.csv": "/", "b.aiff": "/", "note.md": "", "app.js:1": "", "LICENSE": ""} {
+		if file, _, _ := strings.Cut(name, ":"); file != "note.md" && file != "app.js" {
+			write(t, home+"/p/"+file, "RIFF")
+		}
+		_, u, err := linkTo(home+"/p/"+name, srv.fence, srv.names, srv.servers)
+		if err != nil || strings.HasSuffix(u, "/") != (tail != "") {
+			t.Errorf("%s → %q, %v", name, u, err)
+		}
+		if p, _ := srv.names.Path(u); p != home+"/p/"+strings.TrimSuffix(name, ":1") {
+			t.Errorf("%q を開くと %q になる", u, p)
+		}
+	}
+	const wav = "/%E5%A3%B0%201.wav"
+	if w := get(h, wav, "Sec-Fetch-Mode", "navigate"); !strings.Contains(w.Body.String(), "<html") {
+		t.Error("リンクを押したのに、画面が出ない")
+	}
+	if w := get(h, wav, "Range", "bytes=1-2"); w.Code != 206 || w.Body.String() != "IF" || !strings.HasPrefix(w.Header().Get("Content-Security-Policy"), "sandbox") {
+		t.Errorf("中身を読めない: %d %q", w.Code, w.Body.String())
+	}
+	if w := get(h, "/note.md"); !strings.Contains(w.Body.String(), "<html") {
+		t.Error("文書のURLで、画面が出ない")
+	}
+}
+
 func TestPasted(t *testing.T) {
 	home, srv, _ := setup(t)
 	for q, line := range map[string]int{

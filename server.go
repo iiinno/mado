@@ -203,7 +203,15 @@ func (s *Server) Handler() http.Handler {
 	}
 	s.small = small
 	root := http.NewServeMux()
-	root.Handle("/", small(mux))
+	pages := small(mux)
+	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// AIのアプリなどが、画面を開かずに画像や音声の中身を読みに来たときは、中身を返す
+		if p, _ := s.names.Path(r.URL.EscapedPath()); p != "" && isMedia(p) && r.Header.Get("Sec-Fetch-Mode") != "navigate" {
+			s.sendRaw(w, r, p)
+			return
+		}
+		pages.ServeHTTP(w, r)
+	})
 	// 動画や画像は Range のまま流し、更新の通知はためずに送るので、圧縮を通さない。
 	root.HandleFunc("/raw/", s.handleRaw)
 	root.HandleFunc("/thumb", s.handleThumb)
@@ -229,7 +237,11 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) handleRaw(w http.ResponseWriter, r *http.Request) {
-	n, err := s.fence.Resolve(unslash(strings.TrimPrefix(r.URL.Path, "/raw")))
+	s.sendRaw(w, r, unslash(strings.TrimPrefix(r.URL.Path, "/raw")))
+}
+
+func (s *Server) sendRaw(w http.ResponseWriter, r *http.Request, path string) {
+	n, err := s.fence.Resolve(path)
 	if err == nil && n.info.IsDir() {
 		err = errOutside
 	}
